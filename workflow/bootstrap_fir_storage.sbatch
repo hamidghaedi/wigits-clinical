@@ -20,6 +20,7 @@ if [[ ! -f "$run/state/data_management/early_cleanup.json" ]]; then
   # run_laboratory_qc captures HERE first, preserving this new QC implementation.
   bash "$here/run_laboratory_qc.sbatch" "$run/state/data_management/case_qc_manifest.json" "$run/stages/lab_qc"
   "$py" "$here/case_laboratory_qc.py" retain-case --run-dir "$run" --config "$policy"
+  bash "$here/run_case_rna_qc.sh" "$run" "$policy" --allow-missing-fastq
   "$py" "$here/fir_data_management.py" early-cleanup --run-dir "$run" --config "$policy" --apply
 fi
 [[ "$mode" != --qc-only ]] || exit 0

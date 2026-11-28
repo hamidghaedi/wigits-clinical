@@ -157,6 +157,7 @@ def retire_inputs(run,cfg,apply=False):
     receipt=read(run/'state/native_workflow_completed.json')
     if receipt.get('status')!='COMPLETED' or receipt.get('native_exit')!=0:
         raise ValueError('Native completion is required before retiring its inputs')
+    require_rna_qc(run,cfg)
     jobs={p.read_text().strip() for p in [run/'state/head_job.txt',*run.glob('extensions/recovery/*/*/state/head_job.txt')] if p.is_file()}
     live=set(subprocess.check_output(['squeue','-h','-u',os.environ.get('USER','ghaedi'),'-o','%i'],text=True).split())
     if jobs & live:raise ValueError('An original/recovery controller is still active')
@@ -180,8 +181,16 @@ def retained_directory(run,cfg):
     return inside(root/execution/next(iter(runs))/m['case_id'],root)
 
 
+def require_rna_qc(run,cfg):
+    if cfg.get('require_rna_qc') and 'rna' in manifest(run)['runnable_libraries']:
+        receipt=state(run)/'rna_qc_retained.json'
+        if not receipt.is_file() or read(receipt).get('status')!='COMPLETE':
+            raise ValueError('RNA laboratory metrics must be retained before raw/BAM cleanup')
+
+
 def early_cleanup(run,cfg,apply=False):
     run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    require_rna_qc(run,cfg)
     cp=read(state(run)/'checkpoint.json');case=manifest(run)
     qc=read(Path(cfg['project_root'])/'qc/analyses'/case['analysis_id']/'metrics.json')
     if qc['status']!='COMPLETE' or qc['analysis_id']!=case['analysis_id']:raise ValueError('Per-case metrics are not retained')
@@ -262,6 +271,7 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
     if not apply:return rows
     if not plan.exists():save(plan,rows)
     if not (st/'analysis_completed.json').is_file():raise ValueError('Selected native and optional readers have not completed')
+    require_rna_qc(run,cfg)
     if not cfg.get('replace_rc2_alignments',False):raise ValueError('Explicit existing-NAS replacement policy is required')
     client=client or Globus(cfg.get('globus','globus'))
     with (st/'.transfer.lock').open('a') as lock:
@@ -278,6 +288,8 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
         # Retain final outputs and logs before retiring completed downstream work.
         protected=[*list((run/'results').rglob('*')),*list((run/'extensions/results').rglob('*'))]
         bulk=work_bulk(run/'work',protected)+work_bulk(run/'extensions/work',protected)
+        for work in run.glob('stages/*/work'):
+            bulk+=work_bulk(work,protected)
         for work in run.glob('extensions/recovery/*/*/work'):
             bulk+=work_bulk(work,[*protected,*work.parent.glob('results/**/*')])
         unlink_files(bulk,st/'cleanup.jsonl',True)

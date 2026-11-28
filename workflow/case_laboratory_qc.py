@@ -130,7 +130,9 @@ def reuse(s):
 def aggregate(run_id,cfg,selections=()):
     site=read(cfg['site_config']);paths,phases=intake.source_paths(site,[]);labs,sources=intake.laboratory(paths,None,phases)
     expected={r['sample_submitter_id']:r for r in labs if r['_run_id']==run_id and r['analyte_type'].upper()=='DNA'}
-    if not expected:raise ValueError('No DNA libraries in original laboratory sources for run '+run_id)
+    if not expected:
+        from rna_laboratory_qc import aggregate as aggregate_rna
+        return aggregate_rna(run_id,cfg,selections)
     selected=dict(x.split('=',1) for x in selections);candidates={sid:[] for sid in expected}
     for p in (Path(cfg['project_root'])/'qc/analyses').glob('*/metrics.json'):
         entry=read(p)

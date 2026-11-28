@@ -25,6 +25,7 @@ if [[ ! -f "$run/state/data_management/early_cleanup.json" ]]; then
   WIGITS_EXECUTION_ROOT="$run/stages" bash "$here/run_laboratory_qc.sbatch" \
     "$run/state/data_management/case_qc_manifest.json" "$run/stages/lab_qc"
   "$py" "$here/case_laboratory_qc.py" retain-case --run-dir "$run" --config "$policy"
+  bash "$here/run_case_rna_qc.sh" "$run" "$policy"
   "$py" "$here/fir_data_management.py" early-cleanup --run-dir "$run" --config "$policy" --apply
 fi
 export WIGITS_RESTART_RNA_QC="$run/state/data_management/rna_qc.json"

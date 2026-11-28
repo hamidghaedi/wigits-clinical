@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Phase1 RNA laboratory metrics, retained before raw/BAM retirement."""
+import argparse
+import csv
+from datetime import datetime
+import html
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+from fir_data_management import read, save, manifest, state, alignment, unique
+from case_laboratory_qc import metadata
+import prepare_native_manifest as intake
+
+
+def resources(cfg):
+    root=Path(cfg['project_root'])/'resources'
+    result=dict(annotation_bed=str(root/'qc/hg38_GENCODE_V44_Comprehensive.bed'),
+        annotation_label='GRCh38 GENCODE v44 BED12, same RSeQC model as Phase1',
+        containers={k:str(root/'containers'/v) for k,v in dict(fastp_image='fastp-1.0.1--heae3180_0.sif',
+            falco_image='falco.sif',rseqc_image='rseqc-5.0.3.sif',samtools_image='samtools-1.22.1--h96c455f_0.sif',
+            multiqc_image='multiqc-1.32--pyhdfd78af_0.sif').items()})
+    result.update(cfg.get('rna_qc',{}));return result
+
+
+def case_input(run,cfg,historical=False):
+    run=Path(run);m=manifest(run)
+    if 'rna' not in m['runnable_libraries']:return dict(status='NOT_APPLICABLE')
+    lib=m['runnable_libraries']['rna'];sid=lib['sample_submitter_id']
+    bam,bai=alignment(run,lib,m['case_id']);files=[f for f in m['files'] if f['sample_id']==sid]
+    acquisition=unique(sorted({f['run_id'] for f in files}),'RNA acquisition run')
+    pairs={}
+    for f in files:pairs.setdefault((f['lane'],f.get('chunk','001')), {})[str(f['mate'])]=f
+    fastqs=[];missing=False
+    for (lane,chunk),mates in sorted(pairs.items()):
+        if set(mates)!={'1','2'}:raise ValueError('RNA mate missing from generated case manifest')
+        r1,r2=(Path(mates[x]['destination']) for x in ('1','2'))
+        if not (r1.is_file() and r2.is_file()):
+            if not historical:raise ValueError('RNA raw QC must precede FASTQ retirement')
+            missing=True;continue
+        fastqs.append(dict(label=f'L{int(lane):03d}_C{chunk}',r1=str(r1),r2=str(r2),input_gib=(r1.stat().st_size+r2.stat().st_size)/2**30))
+    if missing:fastqs=[]
+    native=read(state(run)/'rna_qc.json').get(m['case_id'],{})
+    saved={};notes=[]
+    for kind,suffix in [('star','.Log.final.out'),('markduplicates','.md.metrics')]:
+        path=Path(native[kind]) if native.get(kind) else None
+        if path and path.is_file():saved[sid+suffix]=str(path)
+        elif not historical:raise ValueError('Expected native RNA '+kind+' output before cleanup')
+        else:notes.append('Native '+kind+' output unavailable; not reconstructed by realignment.')
+    note=state(run)/'rna_source_notes.json';save(note,dict(notes=notes))
+    saved[sid+'.source_notes.json']=str(note)
+    site=read(cfg['site_config']);row=dict(run_id=m['case_id'],sample_id=sid,acquisition_run_id=acquisition,
+        bam=str(bam),bai=str(bai),bam_gib=bam.stat().st_size/2**30,fastqs=fastqs,saved_files=saved,
+        expected_lane_pairs=len(pairs),raw_qc_unavailable=('Historical raw RNA QC was not retained before processing FASTQs were retired.' if missing else ''),
+        source_notes=notes)
+    data=dict(resources(cfg),assay='rna',scope='case',samples=[row],phase=m['phase'],
+        expected_samples={m['case_id']:[sid]},run_metadata={m['case_id']:metadata([lib])},
+        logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
+    path=state(run)/'rna_qc_manifest.json';save(path,data)
+    return dict(status='READY',manifest=str(path),run_directory=str(run/'stages/rna_qc'))
+
+
+def stage(data,report,cfg,analysis):
+    site=read(cfg['site_config']);tool=site['lab_qc'].get('stager')
+    if not tool:return
+    requests=[dict(phase=data['phase'],run_id=r,analysis_id=analysis,source=str(report),
+        filename=(analysis+'_rna_lab_multiqc_report.html' if data['scope']=='case' else r+'.rna.laboratory.multiqc_report.html'))
+        for r in sorted({s['acquisition_run_id'] for s in data['samples']})]
+    path=report.parent/'rna_delivery.json';save(path,dict(reports=requests))
+    subprocess.run([sys.executable,tool,'--manifest',str(path),'--local-root',cfg['project_root']],check=True)
+
+
+def retain(run,cfg):
+    run=Path(run);m=manifest(run);data=read(state(run)/'rna_qc_manifest.json')
+    source=run/'stages/rna_qc/results'/m['case_id']
+    if not (source/'_SUCCESS').is_file():raise ValueError('RNA report/metrics have not completed')
+    root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id'];root.mkdir(parents=True,exist_ok=True)
+    shutil.copytree(source,root/'report',dirs_exist_ok=True)
+    samples=[]
+    for s in data['samples']:
+        row=dict(s);row['metrics_directory']=str(root/'report/qc');samples.append(row)
+    result=dict(status='COMPLETE',assay='rna',analysis_id=m['analysis_id'],samples=samples,
+        annotation_bed=data['annotation_bed'],annotation_label=data['annotation_label'],phase=data['phase'])
+    save(root/'metrics.json',result);save(state(run)/'rna_qc_retained.json',dict(status='COMPLETE',metrics=str(root/'metrics.json')))
+    stage(data,unique((root/'report').glob('*.multiqc_report.html'),'RNA report'),cfg,m['analysis_id'])
+    return result
+
+
+def aggregate(run_id,cfg,selections=()):
+    site=read(cfg['site_config']);paths,phases=intake.source_paths(site,[]);labs,sources=intake.laboratory(paths,None,phases)
+    expected={r['sample_submitter_id']:r for r in labs if r['_run_id']==run_id and r['analyte_type'].upper()=='RNA'}
+    if not expected:raise ValueError('No RNA libraries in original laboratory manifest for '+run_id)
+    selected=dict(v.split('=',1) for v in selections);candidates={sid:[] for sid in expected}
+    for path in (Path(cfg['project_root'])/'qc/rna_analyses').glob('*/metrics.json'):
+        record=read(path)
+        if record.get('status')!='COMPLETE':continue
+        for s in record['samples']:
+            if s['sample_id'] in expected and s['acquisition_run_id']==run_id:candidates[s['sample_id']].append((record,s))
+    samples=[];missing=[]
+    for sid,options in candidates.items():
+        if sid in selected:options=[o for o in options if o[0]['analysis_id']==selected[sid]]
+        if len(options)>1:raise ValueError('Multiple RNA QC attempts for '+sid+'; use --select SAMPLE=ANALYSIS')
+        if not options:missing.append(sid);continue
+        record,s=options[0];row=dict(s,run_id=run_id)
+        root=Path(row['metrics_directory']);row['reuse_files']={p.name:str(p) for p in root.iterdir()}
+        if not row['reuse_files']:raise ValueError('Retained RNA metrics are absent: '+sid)
+        samples.append(row)
+    if not samples:raise ValueError('No retained RNA QC for '+run_id)
+    data=dict(resources(cfg),assay='rna',scope='run',samples=samples,missing_samples=missing,
+        original_expected_samples={run_id:sorted(expected)},expected_samples={run_id:[s['sample_id'] for s in samples]},
+        phase=unique(sorted({r['phase'] for r in expected.values()}),'RNA phase'),
+        run_metadata={run_id:metadata(list(expected.values()))},original_laboratory_sources=sources,
+        logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
+    path=Path(cfg['project_root'])/'qc/runs'/run_id/'rna_manifest.json';save(path,data)
+    return dict(assay='rna',manifest=str(path),run_directory=str(path.parent/'rna'))
+
+
+def raw_counts(paths):
+    if not paths:return dict(raw_reads=None,raw_read_pairs=None,raw_gb=None,raw_q30_pct=None)
+    reads=bases=q30=0
+    for path in paths:
+        row=read(path)['summary']['before_filtering'];reads+=row['total_reads'];bases+=row['total_bases'];q30+=row['q30_bases']
+    return dict(raw_reads=reads,raw_read_pairs=reads/2,raw_gb=bases/1e9,raw_q30_pct=100*q30/bases if bases else None)
+
+
+def star_counts(path):
+    if not path.is_file():return dict(star_input_pairs=None,star_unique_pct=None,star_multimapped_pct=None)
+    values={}
+    for line in path.read_text().splitlines():
+        if '|' in line:
+            k,v=line.split('|',1);values[k.strip()]=v.strip().rstrip('%')
+    return {k:float(values[v]) if v in values else None for k,v in dict(star_input_pairs='Number of input reads',
+        star_unique_pct='Uniquely mapped reads %',star_multimapped_pct='% of reads mapped to multiple loci').items()}
+
+
+def prepare(args):
+    m=read(args.manifest);samples=[s for s in m['samples'] if s['run_id']==args.run]
+    if sorted(s['sample_id'] for s in samples)!=sorted(m['expected_samples'][args.run]):raise ValueError('RNA report membership differs')
+    root=Path(args.metrics);dest=Path('qc');shutil.copytree(root,dest)
+    shutil.copy2(args.logo,'logo.jpg');shutil.copy2(args.css,'report.css');data={};notes=[]
+    for s in samples:
+        sid=s['sample_id'];raw=list(dest.glob(sid+'_*.fastp.json'))
+        if not raw and not s.get('raw_qc_unavailable'):raise ValueError('Required raw RNA QC is missing: '+sid)
+        if s.get('raw_qc_unavailable'):notes.append(sid+': '+s['raw_qc_unavailable'])
+        notes.extend(sid+': '+note for note in s.get('source_notes',[]))
+        row=raw_counts(raw);row.update(star_counts(dest/(sid+'.Log.final.out')));data[sid]=row
+    if m.get('missing_samples'):notes.append('PARTIAL RUN: missing RNA libraries '+', '.join(m['missing_samples']))
+    notes.append(m['annotation_label']+'. Counts remain original producer definitions; no new pass threshold.')
+    headers={k:dict(title=title,format='{:,.2f}',**extra) for k,title,extra in [
+        ('raw_reads','Raw reads',{}),('raw_read_pairs','Raw read pairs',{}),('raw_gb','Raw Gb',{}),
+        ('raw_q30_pct','Raw Q30',dict(suffix='%',max=100)),('star_input_pairs','STAR input pairs',{}),
+        ('star_unique_pct','STAR uniquely mapped',dict(suffix='%',max=100)),('star_multimapped_pct','STAR multimapped',dict(suffix='%',max=100))]}
+    info=m.get('run_metadata',{}).get(args.run,{})
+    header=[{'Project':info.get('project_id','')},{'Pipeline Version':'native-intake/v1.5.0'},
+        {('Case ID' if m['scope']=='case' else 'Run ID'):args.run}]
+    header += [{label:info.get(key,'')} for key,label in [('batch_id','Batch ID'),('tissue_type','Tissue Type'),
+        ('flowcell_id','Flowcell ID'),('run_date','Run Date'),('report_date','Report Date')]]
+    config=dict(title='MOHCC RNA Report',subtitle=('Case: ' if m['scope']=='case' else 'Run: ')+args.run,
+        custom_logo='logo.jpg',custom_logo_width=50,custom_logo_title='Marathon of Hope Cancer Centres Network',
+        custom_css_files=['report.css'],show_analysis_paths=False,show_analysis_time=False,
+        report_comment=' '.join(notes),report_header_info=header,
+        module_order=[{name:dict(generalstats=False)} for name in ('fastqc','fastp','samtools','star','rseqc','picard')]+['custom_content'],
+        custom_data=dict(rna_summary=dict(section_name='RNA library summary',plot_type='generalstats',pconfig=dict(id='rna_summary'),headers=headers,data=data)))
+    save('multiqc_config.json',config);save('provenance/summary.json',data);save('provenance/input_manifest.json',m)
+    save('provenance/release.json',dict(commit=args.commit))
+
+
+def finalize(args):
+    m=read(args.manifest);expected=sorted(m['expected_samples'][args.run]);report=Path(args.run+'.multiqc_report.html')
+    archive=unique(Path('.').glob('*_data.zip'),'RNA MultiQC data ZIP')
+    with zipfile.ZipFile(archive) as z:
+        name=next(n for n in z.namelist() if n.endswith('multiqc_general_stats.txt'))
+        rows=list(csv.DictReader(z.read(name).decode().splitlines(),delimiter='\t'))
+    if sorted(r['Sample'] for r in rows)!=expected:raise ValueError('RNA report summary membership differs')
+    if not report.is_file():raise ValueError('RNA HTML is missing')
+    save('_SUCCESS',dict(status='REPORT_GENERATED',assay='rna',samples=expected,commit=args.commit))
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain','aggregate','deliver','prepare','finalize'])
+    for name in ['config','run-dir','manifest','run','metrics','logo','css','commit']:p.add_argument('--'+name)
+    p.add_argument('--allow-missing-fastq',action='store_true');p.add_argument('--select',action='append',default=[])
+    a=p.parse_args()
+    if a.action=='prepare':prepare(a)
+    elif a.action=='finalize':finalize(a)
+    elif a.action=='case-input':print(json.dumps(case_input(a.run_dir,read(a.config),a.allow_missing_fastq)))
+    elif a.action=='retain':print(json.dumps(retain(a.run_dir,read(a.config))))
+    elif a.action=='aggregate':print(json.dumps(aggregate(a.run,read(a.config),a.select)))
+    else:
+        cfg=read(a.config);root=Path(cfg['project_root'])/'qc/runs'/a.run
+        m=read(root/'rna_manifest.json');stage(m,root/'rna/results'/a.run/(a.run+'.multiqc_report.html'),cfg,'run-level')
+
+
+if __name__=='__main__':main()

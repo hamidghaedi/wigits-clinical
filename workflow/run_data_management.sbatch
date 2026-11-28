@@ -24,6 +24,8 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
     "$py" "$here/case_laboratory_qc.py" retain-case --run-dir "$run" --config "$config"
     printf '{"status":"COMPLETE"}\n' > "$run/state/data_management/case_qc_retained.json"
   fi
+  export WIGITS_SITE_ENV="$run/package/site.env"
+  bash "$here/run_case_rna_qc.sh" "$run" "$config" --allow-missing-fastq
   exec bash "$here/run_data_management.sbatch" --stage "$run" "$config"
 elif [[ "${1:-}" == --aggregate ]]; then
   shift; config="${1:?policy JSON}";run="${2:?run ID}";shift 2
@@ -40,8 +42,14 @@ ROOTS
   export WIGITS_PROJECT_ROOT="${roots[0]}" WIGITS_SCRATCH_ROOT="${roots[1]}"
   export WIGITS_RUN_ROOT="$out" WIGITS_SITE_ENV="$here/conf/fir_paths.env"
   export WIGITS_MANAGED_QC=1
-  bash "$here/run_laboratory_qc.sbatch" "$input" "$out"
-  "$py" "$here/case_laboratory_qc.py" deliver-aggregate --config "$config" --run-id "$run"
+  assay="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin).get("assay","dna"))')"
+  if [[ "$assay" == rna ]]; then
+    bash "$here/run_rna_laboratory_qc.sbatch" "$input" "$out"
+    "$py" "$here/rna_laboratory_qc.py" deliver --config "$config" --run "$run"
+  else
+    bash "$here/run_laboratory_qc.sbatch" "$input" "$out"
+    "$py" "$here/case_laboratory_qc.py" deliver-aggregate --config "$config" --run-id "$run"
+  fi
 elif [[ "${1:-}" == --stage ]]; then
   shift;run="${1:?run directory}";config="${2:?policy JSON}"
   if [[ -f "$run/state/data_management/returned.json" ]]; then exit 0; fi
