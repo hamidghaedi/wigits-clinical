@@ -56,6 +56,10 @@ def case_input(run,cfg,historical=False):
     lib=m['runnable_libraries']['rna'];sid=lib['sample_submitter_id']
     bam,bai=alignment(run,lib,m['case_id']);files=[f for f in m['files'] if f['sample_id']==sid]
     acquisition=unique(sorted({f['run_id'] for f in files}),'RNA acquisition run')
+    prior_root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id']
+    prior=read(prior_root/'metrics.json') if (prior_root/'metrics.json').is_file() else {}
+    prior_valid=prior.get('status')=='COMPLETE' and prior.get('analysis_id')==m['analysis_id']
+    prior_raw=prior_valid and any((prior_root/'report/qc').glob(sid+'_*.fastp.json'))
     pairs={}
     for f in files:pairs.setdefault((f['lane'],f.get('chunk','001')), {})[str(f['mate'])]=f
     fastqs=[];missing=False
@@ -63,7 +67,7 @@ def case_input(run,cfg,historical=False):
         if set(mates)!={'1','2'}:raise ValueError('RNA mate missing from generated case manifest')
         r1,r2=(Path(mates[x]['destination']) for x in ('1','2'))
         if not (r1.is_file() and r2.is_file()):
-            if not historical:raise ValueError('RNA raw QC must precede FASTQ retirement')
+            if not historical and not prior_raw:raise ValueError('RNA raw QC must precede FASTQ retirement')
             missing=True;continue
         fastqs.append(dict(label=f'L{int(lane):03d}_C{chunk}',r1=str(r1),r2=str(r2),input_gib=(r1.stat().st_size+r2.stat().st_size)/2**30))
     if missing:fastqs=[]
@@ -74,10 +78,8 @@ def case_input(run,cfg,historical=False):
         if path and path.is_file():saved[sid+suffix]=str(path)
         elif not historical:raise ValueError('Expected native RNA '+kind+' output before cleanup')
         else:notes.append('Native '+kind+' output unavailable; not reconstructed by realignment.')
-    prior_root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id']
-    prior=read(prior_root/'metrics.json') if (prior_root/'metrics.json').is_file() else {}
     options=resources(cfg)
-    if prior.get('status')=='COMPLETE' and prior.get('analysis_id')==m['analysis_id']:
+    if prior_valid:
         for path in (prior_root/'report/qc').iterdir():
             if path.is_file() and ('.rseqc.' not in path.name and not any(module in path.name for module in MODULES)):
                 saved.setdefault(path.name,str(path))
@@ -207,6 +209,9 @@ def prepare(args):
         if expected-completed:raise ValueError('RSeQC modules missing for '+sid+': '+', '.join(sorted(expected-completed)))
         row=raw_counts(raw);row.update(star_counts(dest/(sid+'.Log.final.out')))
         row.update(isofox_summary(dest/(sid+'.isf.summary.tsv')));data[sid]=row
+        missing_diagnostics=set(m.get('rseqc_modules',[]))-completed
+        if m.get('scope')=='run' and missing_diagnostics:
+            notes.append(sid+': RSeQC not retained for '+', '.join(sorted(missing_diagnostics))+'. No BAM rescan during run aggregation.')
     if m.get('missing_samples'):notes.append('PARTIAL RUN: missing RNA libraries '+', '.join(m['missing_samples']))
     notes.append(m['criteria_id']+". Tier A: at least 80 million read pairs; sequencing guideline: >75% bases at Q30 for 2x150 bp. Queen's rRNA/coding/mean-insert values are guidance without fixed RNA cutoffs. Native fragment median is not a mean; unavailable rRNA/coding fractions are not inferred from ISOFOX enriched/genic counts.")
     if m.get('rseqc_enabled'):

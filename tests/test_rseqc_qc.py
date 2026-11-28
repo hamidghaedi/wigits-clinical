@@ -43,6 +43,26 @@ class RseqcTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):rseqc.run('bam_stat','input.bam','model.bed','S',tmp)
             self.assertFalse(list(Path(tmp).glob('*.json')))
 
+    def test_upgrade_reuses_retained_raw_metrics_with_deleted_fastqs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);run=root/'run';sid='KQ0001-RNA'
+            bam=root/'input.bam';bam.write_bytes(b'fixture');bai=root/'input.bam.bai';bai.write_bytes(b'index')
+            dm.save(run/'package/case_manifest.json',dict(case_id='KQ0001',analysis_id='A1',phase='Phase_1',runnable_libraries={'rna':dict(sample_submitter_id=sid)},files=[dict(sample_id=sid,run_id='RUN_R',lane=1,mate=str(m),destination='/deleted/'+str(m)) for m in [1,2]]))
+            star=root/'Log.final.out';star.write_text('Number of input reads | 10\n')
+            md=root/'md.metrics';md.write_text('native')
+            dm.save(dm.state(run)/'rna_qc.json',{'KQ0001':dict(star=str(star),markduplicates=str(md))})
+            cache=root/'project/qc/rna_analyses/A1';(cache/'report/qc').mkdir(parents=True)
+            raw=cache/'report/qc'/(sid+'_L001.fastp.json');raw.write_text('{}')
+            dm.save(cache/'metrics.json',dict(status='COMPLETE',analysis_id='A1'))
+            site=root/'site.json';dm.save(site,dict(lab_qc=dict(logo='/logo',css='/css')))
+            with patch('rna_laboratory_qc.alignment',return_value=(bam,bai)):
+                result=rna.case_input(run,dict(project_root=str(root/'project'),site_config=str(site)))
+            m=dm.read(result['manifest']);sample=m['samples'][0]
+            self.assertEqual(sample['fastqs'],[])
+            self.assertEqual(sample['raw_qc_unavailable'],'')
+            self.assertEqual(sample['saved_files'][raw.name],str(raw))
+            self.assertEqual(set(sample['rseqc_to_run']),set(rseqc.MODULES))
+
     def test_invalid_or_duplicate_module_is_rejected(self):
         for modules in [['made_up'],['bam_stat','bam_stat']]:
             with self.assertRaisesRegex(ValueError,'RSeQC modules'):
