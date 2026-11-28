@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.4.0 adds an explicitly selected Fir storage policy. Existing
+Native intake v1.4.1 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery

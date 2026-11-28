@@ -26,6 +26,22 @@ class ManagedSubmissionTests(unittest.TestCase):
             args=json.loads(log.read_text());self.assertIn('--wait',args);self.assertIn('--stage',args)
             self.assertEqual((state/'head_job.txt').read_text().strip(),'999')
 
+    def test_standalone_aggregation_binds_fir_without_inherited_site_environment(self):
+        import sys
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);workflow=root/'workflow';workflow.mkdir()
+            config=root/'config.json';out=root/'qc';out.mkdir()
+            config.write_text(json.dumps(dict(project_root='/project/example/mohcc',scratch_root='/scratch/example/mohcc')))
+            (workflow/'case_laboratory_qc.py').write_text('import json;print(json.dumps(dict(manifest="manifest.json",run_directory='+repr(str(out))+')))')
+            capture=root/'environment.json'
+            (workflow/'run_laboratory_qc.sbatch').write_text('"$WIGITS_QC_PYTHON" - <<"CAPTURE"\nimport json,os\nfrom pathlib import Path\nPath('+repr(str(capture))+').write_text(json.dumps(dict(site=os.environ["WIGITS_SITE_ENV"],project=os.environ["WIGITS_PROJECT_ROOT"],scratch=os.environ["WIGITS_SCRATCH_ROOT"])))\nCAPTURE\n')
+            env=dict(os.environ,WIGITS_WORKFLOW_DIR=str(workflow),WIGITS_QC_PYTHON=sys.executable)
+            env.pop('WIGITS_SITE_ENV',None)
+            proc=subprocess.run(['bash',str(ROOT/'workflow/run_data_management.sbatch'),'--aggregate',str(config),'RUN'],env=env,text=True,capture_output=True)
+            self.assertEqual(proc.returncode,0,proc.stderr)
+            result=json.loads(capture.read_text())
+            self.assertEqual(result,dict(site=str(workflow/'conf/fir_paths.env'),project='/project/example/mohcc',scratch='/scratch/example/mohcc'))
+
     def test_returned_case_does_not_submit_another_return(self):
         with tempfile.TemporaryDirectory() as td:
             run=Path(td);d=run/'state/data_management';d.mkdir(parents=True);(d/'returned.json').write_text('{}')

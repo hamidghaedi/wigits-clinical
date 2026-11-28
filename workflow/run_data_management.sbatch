@@ -12,6 +12,15 @@ elif [[ "${1:-}" == --aggregate ]]; then
   result="$($py "$here/case_laboratory_qc.py" aggregate --config "$config" --run-id "$run" "$@")"
   input="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["manifest"])')"
   out="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["run_directory"])')"
+  # This is a standalone Fir command, not a child of a native controller.
+  # Bind the worker explicitly instead of falling back to Frontenac's site.env.
+  readarray -t roots < <("$py" - "$config" <<'ROOTS'
+import json,sys
+c=json.load(open(sys.argv[1]));print(c['project_root']);print(c['scratch_root'])
+ROOTS
+  )
+  export WIGITS_PROJECT_ROOT="${roots[0]}" WIGITS_SCRATCH_ROOT="${roots[1]}"
+  export WIGITS_RUN_ROOT="$out" WIGITS_SITE_ENV="$here/conf/fir_paths.env"
   export WIGITS_MANAGED_QC=1
   bash "$here/run_laboratory_qc.sbatch" "$input" "$out"
   "$py" "$here/case_laboratory_qc.py" deliver-aggregate --config "$config" --run-id "$run"
