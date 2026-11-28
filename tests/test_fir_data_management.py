@@ -127,6 +127,21 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(dm.transfer(self.run,self.cfg,True,client)['status'],'RETURNED')
         self.assertTrue((self.root/'project/retained/A1/results/KQ0001/alignments/KQ0001-DNA/KQ0001-DNA.redux.bqr.tsv').exists())
 
+    def test_existing_native_bootstrap_copies_qc_without_rewriting_results(self):
+        dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
+        d=self.run/'work/rna';d.mkdir(parents=True)
+        for name in ('KQ0001-RNA.Log.final.out','KQ0001-RNA.metrics'):(d/name).write_text('measured')
+        before={str(p):p.read_bytes() for p in (self.run/'results').rglob('*') if p.is_file()}
+        managed.existing_input(self.run,self.cfg)
+        self.assertEqual(before,{str(p):p.read_bytes() for p in (self.run/'results').rglob('*') if p.is_file()})
+        self.assertTrue(dm.read(dm.state(self.run)/'rna_qc.json')['KQ0001']['star'])
+
+    def test_failed_optional_head_cannot_be_marked_archive_complete(self):
+        p=self.run/'state/head_job.txt';p.write_text('123')
+        with patch.object(managed.subprocess,'check_output',return_value='FAILED|1:0|\n'):
+            with self.assertRaisesRegex(ValueError,'has not completed'):managed.existing_complete(self.run,self.cfg)
+        self.assertFalse((dm.state(self.run)/'analysis_completed.json').exists())
+
     def test_other_worker_policy_is_not_silently_used(self):
         p=self.root/'bad.json';dm.save(p,dict(worker='narval'))
         with self.assertRaisesRegex(ValueError,'Only the Fir'):dm.config(p)

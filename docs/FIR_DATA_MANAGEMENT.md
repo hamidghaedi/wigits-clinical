@@ -24,7 +24,7 @@ flowchart TD
 
 Install the released workflow as usual. Copy
 `workflow/conf/fir_data_management.example.json` to project
-`config/data_management.json`, binding `site_config` to the exact source profile
+`config/data_management.json`, binding `workflow_directory` to this released workflow and `site_config` to the exact source profile
 used for the new packages. Add its absolute path as `data_management` in that
 shared native site JSON. The normal original-laboratory preparer projects it into
 `site.env`; the normal launcher freezes it as `package/data_management.json`.
@@ -147,3 +147,23 @@ release; native or storage failure stops its chain instead of admitting the next
 case into the same quota failure. Other chains may continue. Independent RC2 return
 failure remains recoverable without rerunning scientific work. This is not a dynamic
 scheduler or a guarantee that two full preparations fit every worker quota.
+
+## Existing completed or partially completed cases
+
+Use the same released implementation without changing the old package or native
+results:
+
+```bash
+sbatch --account=def-ghaedi --export=ALL \
+  "$WIGITS_WORKFLOW_DIR/bootstrap_fir_storage.sbatch" EXISTING_RUN POLICY_JSON
+```
+
+This collects per-case lab QC, records the existing native alignment checkpoint,
+retires consumed processing FASTQs, and stages completed BAMs for return. It
+requires the original native completion receipt. Archival additionally requires
+the original selected-analysis head COMPLETED/0:0. For native-complete cases with
+an unresolved optional extension, add `--qc-only`: BAMs and downstream work stay
+while FASTQs can retire after QC. There is no alignment/caller invocation and no
+rewriting of old source bindings. If an old failed head has recovered branches
+under another head, it needs an explicit supported completion binding before
+BAM archival; this tool never invents that success.

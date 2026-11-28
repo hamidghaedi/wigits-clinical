@@ -58,7 +58,8 @@ def adopt(run,cfg):
 
 def prepare_source(run,cfg):
     m=manifest(run);site=read(cfg['site_config']);source=Path(site['native_source']).resolve()
-    if cfg.get('managed_native_source'):return read(Path(cfg['managed_native_source'])/'managed_source.json')
+    if cfg.get('managed_native_source'):
+        result=read(Path(cfg['managed_native_source'])/'managed_source.json');result['source']=cfg['managed_native_source'];return result
     base=subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()
     root=Path(cfg['project_root'])/'releases/oncoanalyser-managed';root.mkdir(parents=True,exist_ok=True)
     target=root/(base[:12]+'-'+hashlib.sha256(HOOK.encode()).hexdigest()[:12]);receipt=target/'managed_source.json'
@@ -85,11 +86,37 @@ def complete(run,cfg,native=False):
     return read(path)
 
 
+def existing_input(run,cfg):
+    run=Path(run);receipt=read(run/'state/native_workflow_completed.json')
+    if receipt.get('status')!='COMPLETED' or receipt.get('native_exit')!=0:
+        raise ValueError('Existing native analysis has not completed')
+    m=manifest(run);saved=state(run)/'rna_qc';saved.mkdir(parents=True,exist_ok=True);rna={}
+    if 'rna' in m['runnable_libraries']:
+        sid=m['runnable_libraries']['rna']['sample_submitter_id']
+        for kind,pattern in [('star','*Log.final.out'),('markduplicates','*.metrics')]:
+            matches=[p for p in (run/'work').rglob(pattern) if p.is_file() and not p.is_symlink() and sid in p.name]
+            if len(matches)!=1:raise ValueError('Expected one retained RNA '+kind+' file for '+sid)
+            dest=saved/matches[0].name;shutil.copy2(matches[0],dest);rna[kind]=str(dest)
+    save(state(run)/'rna_qc.json',{m['case_id']:rna})
+    save(state(run)/'alignment_completed.json',dict(status='COMPLETED',source='existing native completion receipt',recorded_at=now()))
+    return checkpoint(run,cfg)
+
+
+def existing_complete(run,cfg):
+    run=Path(run);job=(run/'state/head_job.txt').read_text().strip()
+    reply=subprocess.check_output(['sacct','-n','-X','-j',job,'--format=State,ExitCode','-P'],text=True)
+    rows=[r.split('|')[:2] for r in reply.splitlines() if r.strip()]
+    if rows!=[['COMPLETED','0:0']]:raise ValueError('Original selected analysis has not completed successfully; use --qc-only and retain BAMs')
+    return complete(run,cfg)
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['adopt-alignment','source','native-complete','complete']);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['adopt-alignment','source','native-complete','complete','existing-input','existing-complete']);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True)
     a=p.parse_args();cfg=config(a.config);inside(a.run_dir,Path(cfg['scratch_root'])/'analysis')
     if a.action=='adopt-alignment':out=adopt(a.run_dir,cfg)
     elif a.action=='source':out=prepare_source(a.run_dir,cfg)
+    elif a.action=='existing-input':out=existing_input(a.run_dir,cfg)
+    elif a.action=='existing-complete':out=existing_complete(a.run_dir,cfg)
     else:out=complete(a.run_dir,cfg,a.action=='native-complete')
     print(json.dumps(out))
 

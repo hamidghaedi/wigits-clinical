@@ -15,7 +15,12 @@ if [[ "${1:-}" == --aggregate ]]; then
   "$py" "$here/case_laboratory_qc.py" deliver-aggregate --config "$config" --run-id "$run"
 elif [[ "${1:-}" == --stage ]]; then
   shift;run="${1:?run directory}";config="${2:?policy JSON}"
+  if [[ -f "$run/state/data_management/returned.json" ]]; then exit 0; fi
   "$py" "$here/fir_data_management.py" stage --run-dir "$run" --config "$config" --apply
+  if [[ -f "$run/state/data_management/return_job.txt" ]]; then
+    previous="$(cat "$run/state/data_management/return_job.txt")"
+    if [[ -n "$(squeue -h -j "$previous" -o '%i')" ]]; then exit 0; fi
+  fi
   account="$($py -c 'import json,sys;print(json.load(open(sys.argv[1]))["account"])' "$config")"
   job="$(sbatch --parsable --account="$account" --export=ALL \
     --output="$run/logs/return-%j.out" --error="$run/logs/return-%j.err" \

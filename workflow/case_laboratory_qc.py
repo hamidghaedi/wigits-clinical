@@ -37,6 +37,7 @@ def case_input(run,cfg):
         # Published native metadata stays small and independent of work paths.
         versions=root/(sid+'.source_versions.json')
         published=run/'stages/alignment/results/pipeline_info/nf_core_oncoanalyser_software_mqc_versions.yml'
+        if not published.exists():published=run/'results/pipeline_info/nf_core_oncoanalyser_software_mqc_versions.yml'
         if published.exists():shutil.copy2(published,versions)
         else:save(versions,{})
         samples.append(dict(run_id=m['case_id'],acquisition_run_id=next(iter(acquisitions)),sample_id=sid,

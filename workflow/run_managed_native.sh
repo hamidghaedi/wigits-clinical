@@ -10,6 +10,7 @@ py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
 # No scientific process is replaced. Stage one is native process selection;
 # stage two is native documented existing-output intake (REDUX directories).
 mkdir -p "$run/state/data_management"
+if [[ ! -f "$run/state/data_management/analysis_completed.json" ]]; then
 if [[ ! -f "$run/state/data_management/checkpoint.json" ]]; then
   python3 "$here/build_input_resources.py" --samplesheet "$package/samplesheet.csv" \
     --out "$run/state/input_resources.config" --evidence "$run/state/input_resources.json"
@@ -41,6 +42,7 @@ if [[ -f "$package/optional_extensions.json" ]]; then
   bash "$here/run_optional_extensions.sh" "$package/optional_extensions.json" "$run/extensions"
 fi
 "$py" "$here/managed_native.py" complete --run-dir "$run" --config "$policy"
+fi
 # Wait only for scratch release to nearline; RC2 return has a separate job.
 # A storage failure leaves scientific receipts intact and stops this admission chain.
 if ! job="$(sbatch --parsable --wait --account="$SLURM_ACCOUNT_CPU" \

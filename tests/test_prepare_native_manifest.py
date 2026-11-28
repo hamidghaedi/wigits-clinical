@@ -63,6 +63,16 @@ class PrepareNativeTests(unittest.TestCase):
     def prepared(self,case='CASE_A',extra=()):
         result=tool.prepare(self.args(case,extra));return Path(result['prepared'])
 
+    def test_storage_policy_and_site_profile_are_frozen_for_new_package(self):
+        self.config['data_management']=str(self.project/'config/data_management.json')
+        self.config['controller_walltime']='4-00:00:00';self.write_config()
+        out=self.prepared()
+        self.assertIn('WIGITS_DATA_MANAGEMENT_CONFIG',(out/'site.env').read_text())
+        saved=json.loads((out/'site_profile.json').read_text())
+        self.config['controller_walltime']='1-00:00:00';self.write_config()
+        self.assertEqual(saved['controller_walltime'],'4-00:00:00')
+        self.assertEqual(json.loads((out/'site_profile.json').read_text())['controller_walltime'],'4-00:00:00')
+
     def test_case_selection_preserves_complete_run_qc_membership(self):
         package=self.prepared(extra=['--blood-ch'])
         with (package/'samplesheet.csv').open() as stream: rows=list(csv.DictReader(stream))
