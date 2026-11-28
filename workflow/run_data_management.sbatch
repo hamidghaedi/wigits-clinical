@@ -37,10 +37,13 @@ elif [[ "${1:-}" == --aggregate ]]; then
   readarray -t roots < <("$py" - "$config" <<'ROOTS'
 import json,sys
 c=json.load(open(sys.argv[1]));print(c['project_root']);print(c['scratch_root'])
+worker=c.get('worker') or (json.load(open(c['site_config'])).get('site','fir') if c.get('site_config') else 'fir')
+if worker not in ('fir','narval','frontenac'):raise ValueError('Unsupported QC worker: '+worker)
+print(worker)
 ROOTS
   )
   export WIGITS_PROJECT_ROOT="${roots[0]}" WIGITS_SCRATCH_ROOT="${roots[1]}"
-  export WIGITS_RUN_ROOT="$out" WIGITS_SITE_ENV="$here/conf/fir_paths.env"
+  export WIGITS_RUN_ROOT="$out" WIGITS_SITE_ENV="$here/conf/${roots[2]}_paths.env"
   export WIGITS_MANAGED_QC=1
   assay="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin).get("assay","dna"))')"
   if [[ "$assay" == rna ]]; then
