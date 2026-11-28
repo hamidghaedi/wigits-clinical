@@ -111,3 +111,5 @@ with the same original run and pinned workflow. Export-only writes
 No native or CH task is in either recovery graph. See the
 [phase interface](neoantigen_interface.md#5-phasing--sage-phase-sets--germline).
 Do not point an active attempt to new source or overwrite its exports.
+
+Narval offline compute startup uses [v1.3.1](releases/native-intake-v1.3.1.md): NXF_OFFLINE=true and the reusable startup probe. Old packages can resume with that environment exported; no layout or scientific changes.
