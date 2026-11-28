@@ -130,3 +130,10 @@ have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for 
 `containers/NXF_SINGULARITY_CACHEDIR/`.
 
 Fir storage management component: native-intake/v1.4.0 candidate. Native tools and scientific resources remain pinned as v1.3.0; see docs/FIR_DATA_MANAGEMENT.md.
+
+## Minimum RNA laboratory QC component
+
+`native-intake/v1.5.0` on `codex/rna-laboratory-qc` adds the standards-minimum
+RNA QC stage and retained-metric run aggregation to the explicit managed route.
+No full Phase1 software-suite recreation or main/default scientific-route
+change. See [component release](docs/releases/native-intake-v1.5.0.md).
