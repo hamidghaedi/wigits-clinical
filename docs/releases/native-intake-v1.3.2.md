@@ -18,3 +18,9 @@ invocation with preserved package/source and propagated failure, credential
 permissions, Narval connectivity guards and dependency rejection. Real monitored
 runtime validation and target transport are recorded separately after execution.
 Read [monitoring commands](../SEQERA_MONITORING.md).
+
+The first actual native startup test12517039 exposed Nextflow's replacement
+semantics for a later plugins block: the monitoring block displaced the native
+nf-schema pin and offline startup correctly failed. The adapter config now
+explicitly retains both nf-schema2.7.2 and nf-tower1.28.1; no native source edit
+or remote plugin download is used. A repeated native startup test is required.

@@ -83,6 +83,7 @@ class MonitoringTests(unittest.TestCase):
     def test_offline_monitor_plugin_is_pinned_and_not_global(self):
         text=(ROOT/'workflow/conf/seqera.config').read_text()
         self.assertIn("nf-tower@1.28.1",text)
+        self.assertIn("nf-schema@2.7.2",text)
         self.assertNotIn('tower.enabled',text)
         self.assertNotIn('accessToken',text)
 
