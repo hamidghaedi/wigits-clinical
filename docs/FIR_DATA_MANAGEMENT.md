@@ -191,3 +191,39 @@ It checks the configured executable, authenticated identity and both transfer ro
 from the compute job. It does not submit a transfer or delete data. Authentication
 may need normal renewal later; submitted Globus transfers run independently of
 the login terminal, while dependent cleanup still requires its controller/job.
+
+## Completed-case space recovery (v1.4.2)
+
+Use `fir_data_management.py retire-inputs --case PATIENT --config POLICY --apply`
+for an already native-complete historical analysis. This first retains compact
+results, existing QC, VCFs, logs, source manifests and recovery outputs on project,
+then deletes only the exact original processing FASTQs in the case manifest.
+It performs no new QC, BAM/FASTQ scan, NAS search, alignment or variant calling.
+Active original/recovery heads and shared active inputs block retirement. BAMs
+and all work files remain at this step; native completion is required even when
+an optional neo branch subsequently failed. Without --apply it is a preview.
+`--case` resolves one existing analysis through generated manifests; multiple
+attempts stop and require an explicit --run-dir. It never picks the newest.
+
+For whole-case completion, submit the existing storage Slurm entry with
+`--existing-case PATIENT POLICY`. It adopts existing alignment metadata and uses
+the original successful head. If the original head failed only in an optional
+branch, pass `--recovery-run ORIGINAL_RUN/extensions/recovery/VERSION/ENTRY`:
+that exact recovery head must be COMPLETED/0:0, both selected feature statuses
+must be complete, and the original native completion receipt must be present.
+Original/recovery head IDs and packages are preserved. The tool does not turn
+a failed optional case into an archival success.
+
+It stages BAMs/indexes to nearline, then releases their scratch copies and bulk
+work (including completed recovery work), then submits the independent RC2
+return as before. Failed staging preserves BAMs/work; failed return preserves
+nearline. No new per-case metrics job is needed to reclaim this historical data.
+Future managed executions retain their existing preparation/QC boundaries.
+
+Set `deliverables_root` in the policy to project `mohcc/deliverables`. Compact
+outputs then use `deliverables/WiGiTS_<source-version>_<analysis-id>/<tumour-run>/<patient>/`.
+The analysis ID provides the existing date/attempt uniqueness; resume keeps its
+same directory. Normal/RNA BAM returns still use their own acquisition runs.
+Policies without this field retain their old destination for compatibility.
+No old directory migration is implied. The specific execution commands and case
+membership belong to the coordinator receipt, not a case-specific helper.

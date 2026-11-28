@@ -142,6 +142,52 @@ class StorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'has not completed'):managed.existing_complete(self.run,self.cfg)
         self.assertFalse((dm.state(self.run)/'analysis_completed.json').exists())
 
+    def test_historical_input_retirement_needs_native_success_but_no_new_qc(self):
+        cfg=dict(self.cfg,deliverables_root=str(self.root/'project/deliverables'))
+        with patch.object(dm.subprocess,'check_output',return_value=''):
+            with self.assertRaises(FileNotFoundError):dm.retire_inputs(self.run,cfg,True)
+            dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
+            dm.retire_inputs(self.run,cfg,False)
+            self.assertTrue(Path(self.files[0]['destination']).is_file())
+            result=dm.retire_inputs(self.run,cfg,True)
+        self.assertEqual(result['files'],6)
+        dest=self.root/'project/deliverables/WiGiTS_test_A1/RUN_T/KQ0001'
+        self.assertTrue((dest/'package/case_manifest.json').is_file())
+        self.assertTrue((dest/'state/data_management/input_cleanup.jsonl').is_file())
+        self.assertFalse(list(dest.rglob('*.bam')))
+        self.assertEqual(len(list((self.run/'results').rglob('*.bam'))),3)
+
+    def test_historical_input_retirement_blocks_live_original_head(self):
+        dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
+        (self.run/'state/head_job.txt').write_text('77')
+        with patch.object(dm.subprocess,'check_output',return_value='77\n'):
+            with self.assertRaisesRegex(ValueError,'still active'):dm.retire_inputs(self.run,self.cfg,True)
+        self.assertTrue(Path(self.files[0]['destination']).is_file())
+
+    def test_explicit_successful_recovery_closes_failed_original_head(self):
+        dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
+        (self.run/'state/head_job.txt').write_text('123')
+        recovery=self.run/'extensions/recovery/release/neo-predict'
+        dm.save(recovery/'state/status.json',dict(cases=[dict(case_id='KQ0001',
+            blood_ch=dict(status='COMPLETED'),rna_neoantigens=dict(status='COMPLETED'))]))
+        (recovery/'state/head_job.txt').write_text('456')
+        with patch.object(managed.subprocess,'check_output',side_effect=['FAILED|1:0|\n','COMPLETED|0:0|\n']):
+            result=managed.existing_complete(self.run,self.cfg,recovery)
+        self.assertEqual(result['status'],'COMPLETED')
+        self.assertEqual((self.run/'state/head_job.txt').read_text(),'123')
+        dm.save(recovery/'state/status.json',dict(cases=[dict(case_id='KQ0001',
+            blood_ch=dict(status='COMPLETED'),rna_neoantigens=dict(status='FAILED'))]))
+        with patch.object(managed.subprocess,'check_output',return_value='FAILED|1:0|\n'):
+            with self.assertRaisesRegex(ValueError,'not complete'):managed.existing_complete(self.run,self.cfg,recovery)
+
+    def test_case_resolution_refuses_multiple_attempts(self):
+        dm.save(self.root/'project/file_manifests/A1/case_manifest.json',self.m)
+        self.assertEqual(dm.resolve_case('kq0001',self.cfg),str(self.run))
+        other=self.root/'scratch/analysis/second'
+        dm.save(other/'package/case_manifest.json',self.m)
+        dm.save(self.root/'project/file_manifests/A2/case_manifest.json',dict(self.m,run_directory=str(other)))
+        with self.assertRaisesRegex(ValueError,'Expected one analysis'):dm.resolve_case('KQ0001',self.cfg)
+
     def test_missing_globus_stops_before_any_transfer_or_deletion(self):
         with patch.object(dm.shutil,'which',return_value=None):
             with self.assertRaisesRegex(ValueError,'Globus CLI is unavailable'):dm.preflight(self.cfg)

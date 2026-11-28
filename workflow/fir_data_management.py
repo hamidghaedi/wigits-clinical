@@ -16,7 +16,7 @@ import subprocess
 import sys
 import time
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 HERE = Path(__file__).resolve().parent
 
 
@@ -54,6 +54,16 @@ def preflight(cfg):
 
 
 def manifest(run): return read(Path(run)/'package/case_manifest.json')
+
+def resolve_case(case,cfg):
+    matches=set()
+    for path in (Path(cfg['project_root'])/'file_manifests').glob('*/case_manifest.json'):
+        record=read(path)
+        if record.get('case_id','').upper()==case.upper():
+            run=Path(record['run_directory'])
+            if (run/'package/case_manifest.json').is_file():matches.add(str(run))
+    return unique(sorted(matches),'analysis directory for '+case)
+
 def state(run): return Path(run)/'state/data_management'
 def unique(paths, label):
     paths=list(paths)
@@ -121,12 +131,8 @@ def work_bulk(work, retained):
     return found
 
 
-def early_cleanup(run,cfg,apply=False):
-    run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
-    cp=read(state(run)/'checkpoint.json');case=manifest(run)
-    qc=read(Path(cfg['project_root'])/'qc/analyses'/case['analysis_id']/'metrics.json')
-    if qc['status']!='COMPLETE' or qc['analysis_id']!=case['analysis_id']:raise ValueError('Per-case metrics are not retained')
-    if not (state(run)/'alignment_completed.json').is_file():raise ValueError('Alignment stage has not finished')
+def consumed_fastqs(run,cfg):
+    case=manifest(run)
     # The generated SSOT identifies exact processing replicas. Owner confirms
     # the originals exist elsewhere: no NAS probe, tape recall or content hash.
     fastqs=[inside(f['destination'],Path(cfg['scratch_root'])/'fastq') for f in case['files']]
@@ -139,6 +145,48 @@ def early_cleanup(run,cfg,apply=False):
             job=head.read_text().strip()
             if subprocess.check_output(['squeue','-h','-j',job,'-o','%i'],text=True).strip():
                 raise ValueError('Shared FASTQ still enrolled in another active/pending analysis: '+m['analysis_id'])
+    return fastqs
+
+
+def retire_inputs(run,cfg,apply=False):
+    """Historical native-complete analyses: preserve outputs, retire raw replicas.
+
+    No new metric calculation, raw-source search, BAM change or work cleanup.
+    """
+    run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    receipt=read(run/'state/native_workflow_completed.json')
+    if receipt.get('status')!='COMPLETED' or receipt.get('native_exit')!=0:
+        raise ValueError('Native completion is required before retiring its inputs')
+    jobs={p.read_text().strip() for p in [run/'state/head_job.txt',*run.glob('extensions/recovery/*/*/state/head_job.txt')] if p.is_file()}
+    live=set(subprocess.check_output(['squeue','-h','-u',os.environ.get('USER','ghaedi'),'-o','%i'],text=True).split())
+    if jobs & live:raise ValueError('An original/recovery controller is still active')
+    paths=consumed_fastqs(run,cfg)
+    if not apply:return unlink_files(paths,Path('/unused'),False)
+    retained=Path(retain_compact(run,cfg))
+    result=unlink_files(paths,retained/'state/data_management/input_cleanup.jsonl',True)
+    save(state(run)/'inputs_retired.json',dict(result,retained=str(retained),recorded_at=now()))
+    save(retained/'state/data_management/inputs_retired.json',read(state(run)/'inputs_retired.json'))
+    return result
+
+
+def retained_directory(run,cfg):
+    run=Path(run);m=manifest(run)
+    if not cfg.get('deliverables_root'):return Path(cfg['project_root'])/'retained'/m['analysis_id']
+    root=inside(cfg['deliverables_root'],cfg['project_root'])
+    tumor=m['runnable_libraries']['tumor']['sample_submitter_id']
+    runs={f['run_id'] for f in m['files'] if f['sample_id']==tumor}
+    if len(runs)!=1:raise ValueError('Deliverables need one explicit tumour acquisition run')
+    execution='WiGiTS_'+run.parent.name+'_'+m['analysis_id']
+    return inside(root/execution/next(iter(runs))/m['case_id'],root)
+
+
+def early_cleanup(run,cfg,apply=False):
+    run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    cp=read(state(run)/'checkpoint.json');case=manifest(run)
+    qc=read(Path(cfg['project_root'])/'qc/analyses'/case['analysis_id']/'metrics.json')
+    if qc['status']!='COMPLETE' or qc['analysis_id']!=case['analysis_id']:raise ValueError('Per-case metrics are not retained')
+    if not (state(run)/'alignment_completed.json').is_file():raise ValueError('Alignment stage has not finished')
+    fastqs=consumed_fastqs(run,cfg)
     # Phase one is a closed native execution. No task in it remains a reader.
     retained=list((run/'results').rglob('*'))
     paths=[*fastqs,*work_bulk(run/'stages/alignment/work',retained),*work_bulk(run/'stages/lab_qc/work',retained)]
@@ -148,7 +196,7 @@ def early_cleanup(run,cfg,apply=False):
 
 
 def retain_compact(run,cfg):
-    run=Path(run);m=manifest(run);dest=Path(cfg['project_root'])/'retained'/m['analysis_id']
+    run=Path(run);m=manifest(run);dest=retained_directory(run,cfg)
     for name in ('results','package','logs','state','extensions','stages'):
         source=run/name
         if not source.is_dir():continue
@@ -230,6 +278,8 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
         # Retain final outputs and logs before retiring completed downstream work.
         protected=[*list((run/'results').rglob('*')),*list((run/'extensions/results').rglob('*'))]
         bulk=work_bulk(run/'work',protected)+work_bulk(run/'extensions/work',protected)
+        for work in run.glob('extensions/recovery/*/*/work'):
+            bulk+=work_bulk(work,[*protected,*work.parent.glob('results/**/*')])
         unlink_files(bulk,st/'cleanup.jsonl',True)
         if stage_only:return read(st/'nearline_staged.json')
         for row in rows:client.mkdir(cfg['rc2_collection'],str(Path(row['destination']).parent))
@@ -245,13 +295,17 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','checkpoint','early-cleanup','stage','transfer','retain'])
-    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','resolve-case','checkpoint','early-cleanup','retire-inputs','stage','transfer','retain'])
+    p.add_argument('--run-dir',type=Path);p.add_argument('--case');p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
     a=p.parse_args();cfg=config(a.config)
-    if a.action!='preflight' and a.run_dir is None:p.error('--run-dir is required for this action')
+    if a.case and a.run_dir:p.error('Choose --case or --run-dir')
+    if a.case:a.run_dir=Path(resolve_case(a.case,cfg))
+    if a.action!='preflight' and a.run_dir is None:p.error('--case or --run-dir is required for this action')
     if a.action=='preflight':result=preflight(cfg)
+    elif a.action=='resolve-case':result=dict(run_directory=str(a.run_dir))
     elif a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
     elif a.action=='early-cleanup':result=early_cleanup(a.run_dir,cfg,a.apply)
+    elif a.action=='retire-inputs':result=retire_inputs(a.run_dir,cfg,a.apply)
     elif a.action in ('stage','transfer'):result=transfer(a.run_dir,cfg,a.apply,stage_only=a.action=='stage')
     else:result=retain_compact(a.run_dir,cfg)
     print(json.dumps(result,indent=2))

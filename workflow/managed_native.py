@@ -102,22 +102,36 @@ def existing_input(run,cfg):
     return checkpoint(run,cfg)
 
 
-def existing_complete(run,cfg):
+def existing_complete(run,cfg,recovery=None):
     run=Path(run);job=(run/'state/head_job.txt').read_text().strip()
     reply=subprocess.check_output(['sacct','-n','-X','-j',job,'--format=State,ExitCode','-P'],text=True)
     rows=[r.split('|')[:2] for r in reply.splitlines() if r.strip()]
-    if rows!=[['COMPLETED','0:0']]:raise ValueError('Original selected analysis has not completed successfully; use --qc-only and retain BAMs')
+    if rows!=[['COMPLETED','0:0']]:
+        if recovery is None:raise ValueError('Original selected analysis has not completed successfully; use --qc-only and retain BAMs')
+        recovery=inside(recovery,run/'extensions/recovery')
+        recovered=read(recovery/'state/status.json')
+        record=read(run/'state/native_workflow_completed.json')
+        if record.get('status')!='COMPLETED' or record.get('native_exit')!=0:
+            raise ValueError('Original native workflow has not completed')
+        case=manifest(run)['case_id']
+        selected=[c for c in recovered['cases'] if c['case_id']==case]
+        if len(selected)!=1 or any(selected[0][k]['status'] not in {'COMPLETED','NOT_SELECTED','NOT_ELIGIBLE','NOT_APPLICABLE'} for k in ('blood_ch','rna_neoantigens')):
+            raise ValueError('Selected recovered extensions are not complete')
+        job=(recovery/'state/head_job.txt').read_text().strip()
+        reply=subprocess.check_output(['sacct','-n','-X','-j',job,'--format=State,ExitCode','-P'],text=True)
+        if [r.split('|')[:2] for r in reply.splitlines() if r.strip()]!=[['COMPLETED','0:0']]:
+            raise ValueError('Selected recovery head has not completed successfully')
     return complete(run,cfg)
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['adopt-alignment','source','native-complete','complete','existing-input','existing-complete']);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['adopt-alignment','source','native-complete','complete','existing-input','existing-complete']);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True);p.add_argument('--recovery-run',type=Path)
     a=p.parse_args();cfg=config(a.config);inside(a.run_dir,Path(cfg['scratch_root'])/'analysis')
     if a.action=='adopt-alignment':out=adopt(a.run_dir,cfg)
     elif a.action=='source':
         out=prepare_source(a.run_dir,cfg);save(state(a.run_dir)/'native_source.json',out)
     elif a.action=='existing-input':out=existing_input(a.run_dir,cfg)
-    elif a.action=='existing-complete':out=existing_complete(a.run_dir,cfg)
+    elif a.action=='existing-complete':out=existing_complete(a.run_dir,cfg,a.recovery_run)
     else:out=complete(a.run_dir,cfg,a.action=='native-complete')
     print(json.dumps(out))
 
