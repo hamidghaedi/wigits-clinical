@@ -196,7 +196,7 @@ def prepare(args):
     if sorted(s['sample_id'] for s in samples)!=sorted(m['expected_samples'][args.run]):raise ValueError('RNA report membership differs')
     root=Path(args.metrics);dest=Path('qc');dest.mkdir()
     for path in root.iterdir():
-        if path.is_file() and any(path.name.startswith(s['sample_id']) for s in samples) and (path.name.endswith(('.fastp.json','.fastp.html','.Log.final.out','.md.metrics','.isf.summary.tsv','.version.txt','.source_notes.json','.txt','.xls','.r','.R','.pdf','.log')) or ('.rseqc.' in path.name and path.suffix=='.json')):
+        if path.is_file() and any(path.name.startswith(s['sample_id']) for s in samples) and (path.name.endswith(('.fastp.json','.fastp.html','.Log.final.out','.md.metrics','.isf.summary.tsv','.version.txt','.source_notes.json','.txt','.xls','.r','.R','.pdf','.log','.bed')) or ('.rseqc.' in path.name and path.suffix=='.json')):
             shutil.copy2(path,dest/path.name)
     shutil.copy2(args.logo,'logo.jpg');shutil.copy2(args.css,'report.css');data={};notes=[]
     for s in samples:
