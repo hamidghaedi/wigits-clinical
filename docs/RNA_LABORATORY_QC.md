@@ -103,3 +103,24 @@ Primary evidence: coordinator `docs/standards/mohccn/` PDFs named
 `mohccn-gold-cohort-standards-policy-v1.3-june-2025.pdf` and
 `mohccn-wgts-guideline-v1.1-june-2025.pdf`. Native ISOFOX semantics:
 https://github.com/hartwigmedical/hmftools/blob/master/isofox/README.md .
+
+## Existing BAMs, without storage or cleanup
+
+Use the maintained entry with an existing generated case manifest and accessible
+RNA BAM/index. This submits only QC; it never invokes data management, archival
+or deletion, and never restarts alignment/callers. Existing matching raw metrics
+are reused; historical absence remains explicit. In the owner worker shell:
+
+```bash
+export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.6.0/workflow"
+sbatch --account=def-ghaedi --export=ALL \
+  "$WIGITS_WORKFLOW_DIR/run_rna_laboratory_qc.sbatch" \
+  --existing "$run" "$policy"
+```
+
+`$mohcc`, `$run` and `$policy` select the worker project, existing analysis and
+its QC/storage policy. No case-specific script is needed. Historical native
+STAR/Picard outputs are reused from retained metadata/cache or unique original
+task files. Missing or ambiguous logs remain unavailable; no realignment is used
+to recover them. For full storage retries, select the same component through
+the existing data-management entry after successful QC retention.

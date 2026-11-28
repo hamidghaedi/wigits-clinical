@@ -5,6 +5,10 @@
 #SBATCH --job-name=rna-lab-qc
 set -eo pipefail
 here="${WIGITS_WORKFLOW_DIR:?Set the published workflow directory}"
+if [[ "${1:-}" == --existing ]]; then
+  shift
+  exec bash "$here/run_case_rna_qc.sh" "${1:?existing run}" "${2:?worker QC policy}" --allow-missing-fastq
+fi
 source "${WIGITS_SITE_ENV:-$here/conf/frontenac_paths.env}"
 [[ "${WIGITS_SITE_CONFIG:-}" != */narval.config ]] || export NXF_OFFLINE=true
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh

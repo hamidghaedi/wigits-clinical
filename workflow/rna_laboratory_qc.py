@@ -71,10 +71,17 @@ def case_input(run,cfg,historical=False):
             missing=True;continue
         fastqs.append(dict(label=f'L{int(lane):03d}_C{chunk}',r1=str(r1),r2=str(r2),input_gib=(r1.stat().st_size+r2.stat().st_size)/2**30))
     if missing:fastqs=[]
-    native=read(state(run)/'rna_qc.json').get(m['case_id'],{})
+    native_path=state(run)/'rna_qc.json'
+    native=read(native_path).get(m['case_id'],{}) if native_path.is_file() else {}
     saved={};notes=[]
     for kind,suffix in [('star','.Log.final.out'),('markduplicates','.md.metrics')]:
         path=Path(native[kind]) if native.get(kind) else None
+        retained=prior_root/'report/qc'/(sid+suffix)
+        if (path is None or not path.is_file()) and prior_valid and retained.is_file():path=retained
+        if (path is None or not path.is_file()) and historical:
+            pattern='*Log.final.out' if kind=='star' else '*.md.metrics'
+            paths=[p for p in (run/'work').glob('*/*/'+pattern) if p.is_file() and (kind=='star' or sid in p.name)]
+            if len(paths)==1:path=paths[0]
         if path and path.is_file():saved[sid+suffix]=str(path)
         elif not historical:raise ValueError('Expected native RNA '+kind+' output before cleanup')
         else:notes.append('Native '+kind+' output unavailable; not reconstructed by realignment.')
@@ -86,7 +93,7 @@ def case_input(run,cfg,historical=False):
         if any(name.endswith('.fastp.json') for name in saved):
             fastqs=[];missing=False
             notes.append('Raw QC reused from this exact analysis; no FASTQ rescan.')
-    reused=raw_reference(cfg,acquisition,sid,native.get('star')) if missing else None
+    reused=raw_reference(cfg,acquisition,sid,saved.get(sid+'.Log.final.out')) if missing else None
     if reused:
         saved.update(reused['files']);missing=False
         notes.append('Original Phase1 raw QC reused: same RNA acquisition/library and exact raw-pair count as the current all-lane STAR input. Main table uses before-filtering values; native plots retain the original processing semantics. No FASTQ reconstruction.')

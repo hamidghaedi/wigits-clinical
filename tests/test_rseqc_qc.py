@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -62,6 +64,16 @@ class RseqcTests(unittest.TestCase):
             self.assertEqual(sample['raw_qc_unavailable'],'')
             self.assertEqual(sample['saved_files'][raw.name],str(raw))
             self.assertEqual(set(sample['rseqc_to_run']),set(rseqc.MODULES))
+
+    def test_standalone_existing_entry_does_not_enter_storage_or_cleanup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);capture=root/'arguments.json'
+            (root/'run_case_rna_qc.sh').write_text('"'+sys.executable+'" -c '+"'import json,sys;from pathlib import Path;Path(sys.argv[1]).write_text(json.dumps(sys.argv[2:]))' "+str(capture)+' "$@"\n')
+            env=dict(os.environ,WIGITS_WORKFLOW_DIR=str(root))
+            script=Path(__file__).resolve().parents[1]/'workflow/run_rna_laboratory_qc.sbatch'
+            result=subprocess.run(['bash',str(script),'--existing','/existing/run','/policy.json'],env=env,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(capture.read_text()),['/existing/run','/policy.json','--allow-missing-fastq'])
 
     def test_invalid_or_duplicate_module_is_rejected(self):
         for modules in [['made_up'],['bam_stat','bam_stat']]:
