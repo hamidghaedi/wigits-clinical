@@ -135,7 +135,7 @@ def prepare(args):
     style=json.loads((Path(__file__).resolve().parent/'assets/lab_multiqc_style.json').read_text())
     metadata=manifest.get('run_metadata',{}).get(args.run,{})
     header=[{'Project':metadata.get('project_id','')},{'Pipeline Version':args.release_tag},
-            {'Batch ID':metadata.get('batch_id','')},{('Analysis ID' if manifest.get('scope')=='case' else 'Run ID'):args.run},
+            {'Batch ID':metadata.get('batch_id','')},{('Case ID' if manifest.get('scope')=='case' else 'Run ID'):args.run},
             {'Tissue Type':metadata.get('tissue_type','')},{'Flowcell ID':metadata.get('flowcell_id','')},
             {'Run Date':metadata.get('run_date','')},{'Report Date':metadata.get('report_date','')}]
     config=dict(title=style['title'], subtitle=('Case laboratory QC: ' if manifest.get('scope')=='case' else 'Batch: '+metadata.get('batch_id','')+' | Run ID: ')+args.run,
@@ -145,6 +145,7 @@ def prepare(args):
         report_header_info=header,
         module_order=[{'fastp':{'name':'fastp','generalstats':False}},
                       {'samtools':{'name':'Alignment metrics'}},
+                      {'star':{'name':'RNA alignment','generalstats':False}},
                       {'picard':{'name':'BAM metrics','generalstats':False}},{'custom_content':{}}],
         sample_names_replace_regex=True,
         sample_names_replace={r'\.wgs_metrics$':'',r'\.insert_size_metrics$':'',r'\.fastp$':'',**sample_aliases(samples)},

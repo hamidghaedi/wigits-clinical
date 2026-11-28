@@ -9,6 +9,9 @@ run="$(readlink -f "${1:?existing analysis directory}")";policy="$(readlink -f "
 [[ -z "$mode" || "$mode" == --qc-only ]] || { echo 'Only --qc-only is supported' >&2;exit 2; }
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
 export WIGITS_MANAGED_QC=1
+if [[ "$mode" != --qc-only ]]; then
+  "$py" "$here/fir_data_management.py" preflight --config "$policy"
+fi
 "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$policy"
 if [[ ! -f "$run/state/data_management/early_cleanup.json" ]]; then
   "$py" "$here/case_laboratory_qc.py" case-input --run-dir "$run" --config "$policy"

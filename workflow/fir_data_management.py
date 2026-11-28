@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
 VERSION = '1.0.0'
@@ -33,6 +34,13 @@ def config(path):
     cfg=read(path)
     if cfg.get('worker')!='fir':raise ValueError('Only the Fir storage policy is implemented')
     return cfg
+
+def preflight(cfg):
+    cli=cfg.get('globus','globus')
+    if not shutil.which(cli):raise ValueError('Globus CLI is unavailable on this worker; set the existing executable path in the Fir policy before submitting')
+    subprocess.run([cli,'whoami','--format','json'],text=True,capture_output=True,check=True,timeout=60)
+    return dict(status='READY',globus=shutil.which(cli))
+
 
 def manifest(run): return read(Path(run)/'package/case_manifest.json')
 def state(run): return Path(run)/'state/data_management'
@@ -170,6 +178,7 @@ class Globus:
         for p in reversed(anc):
             reply=self.call('stat',endpoint+':'+str(p))
             if reply.get('code')=='NotFound':self.call('mkdir',endpoint+':'+str(p))
+            elif reply.get('type')!='dir':raise ValueError('Transfer destination component is not a directory: '+str(p))
 
 
 def transfer_plan(run,cfg):
@@ -227,13 +236,18 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['checkpoint','early-cleanup','stage','transfer','retain'])
-    p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','checkpoint','early-cleanup','stage','transfer','retain'])
+    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
     a=p.parse_args();cfg=config(a.config)
-    if a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
+    if a.action!='preflight' and a.run_dir is None:p.error('--run-dir is required for this action')
+    if a.action=='preflight':result=preflight(cfg)
+    elif a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
     elif a.action=='early-cleanup':result=early_cleanup(a.run_dir,cfg,a.apply)
     elif a.action in ('stage','transfer'):result=transfer(a.run_dir,cfg,a.apply,stage_only=a.action=='stage')
     else:result=retain_compact(a.run_dir,cfg)
     print(json.dumps(result,indent=2))
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    try:main()
+    except (ValueError,OSError,subprocess.CalledProcessError) as error:
+        print(str(error),file=sys.stderr);raise SystemExit(2)

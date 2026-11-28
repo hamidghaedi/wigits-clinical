@@ -125,6 +125,8 @@ if [[ -f "$run_dir/state/head_job.txt" ]]; then
     fi
 fi
 if [[ -n "${WIGITS_DATA_MANAGEMENT_CONFIG:-}" ]]; then
+    "${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}" \
+      "$WIGITS_WORKFLOW_DIR/fir_data_management.py" preflight --config "$WIGITS_DATA_MANAGEMENT_CONFIG"
     copy_once "$WIGITS_DATA_MANAGEMENT_CONFIG" "$package/data_management.original.json"
     if [[ ! -f "$package/data_management.json" ]]; then
         python3 - "$package" <<'POLICY'

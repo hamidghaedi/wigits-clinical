@@ -142,6 +142,11 @@ class StorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'has not completed'):managed.existing_complete(self.run,self.cfg)
         self.assertFalse((dm.state(self.run)/'analysis_completed.json').exists())
 
+    def test_missing_globus_stops_before_any_transfer_or_deletion(self):
+        with patch.object(dm.shutil,'which',return_value=None):
+            with self.assertRaisesRegex(ValueError,'Globus CLI is unavailable'):dm.preflight(self.cfg)
+        self.assertTrue(Path(self.files[0]['destination']).exists())
+
     def test_other_worker_policy_is_not_silently_used(self):
         p=self.root/'bad.json';dm.save(p,dict(worker='narval'))
         with self.assertRaisesRegex(ValueError,'Only the Fir'):dm.config(p)

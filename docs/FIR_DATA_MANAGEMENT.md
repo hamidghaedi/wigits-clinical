@@ -100,7 +100,9 @@ sbatch --account=def-ghaedi --export=ALL \
   /path/to/frozen/package/data_management.json
 ```
 
-Keep the Globus CLI authenticated on the execution host; no package installation
+The managed launcher preflights the configured Globus CLI and authenticated
+identity before submission; it stops before analysis if unavailable. Keep the
+Globus CLI authenticated on the execution host; no package installation
 or credentials are shipped. Interrupted jobs reuse saved transfer IDs. The policy
 is currently Fir-only; Narval/Nibi/Frontenac settings are not silently enabled.
 Use `fir_data_management.py transfer --run-dir RUN --config POLICY` for a preview.

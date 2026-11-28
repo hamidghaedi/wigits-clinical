@@ -7,6 +7,8 @@ No post-hoc BAM or FASTQ analysis, byte counting or raw-data hashing.
 """
 import argparse
 import csv
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 from pathlib import Path
 import shutil
@@ -15,6 +17,15 @@ import sys
 
 from fir_data_management import read,save,manifest,state,alignment,unique
 import prepare_native_manifest as intake
+
+
+def metadata(libraries):
+    result={}
+    for key in ('project_id','batch_id','flowcell_id','run_date'):
+        result[key]='; '.join(sorted({r.get(key,'') for r in libraries if r.get(key,'')}))
+    result['tissue_type']='; '.join(sorted({r.get('tissue_preservation_method','') for r in libraries if r.get('tissue_preservation_method','')}))
+    result['report_date']=datetime.now(ZoneInfo('America/Toronto')).date().isoformat()
+    return result
 
 
 def case_input(run,cfg):
@@ -46,6 +57,7 @@ def case_input(run,cfg):
     profile=unique(site['lab_qc']['reference_profiles'],'reference profile')
     data=dict(scope='case',samples=samples,expected_samples={m['case_id']:[s['sample_id'] for s in samples]},
               reference=profile['reference'],fai=profile['fai'],logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
+    data['run_metadata']={m['case_id']:metadata(list(m['runnable_libraries'].values()))}
     data['additional_qc']=list(read(state(run)/'rna_qc.json').get(m['case_id'],{}).values())
     save(state(run)/'case_qc_manifest.json',data);return data
 
@@ -135,6 +147,7 @@ def aggregate(run_id,cfg,selections=()):
     phases={r['phase'] for r in expected.values()}
     if len(phases)!=1:raise ValueError('Run has ambiguous laboratory phase')
     result['phase']=next(iter(phases))
+    result['run_metadata']={run_id:metadata(list(expected.values()))}
     folder=Path(cfg['project_root'])/'qc/runs'/run_id;folder.mkdir(parents=True,exist_ok=True)
     save(folder/'manifest.json',result);return dict(manifest=str(folder/'manifest.json'),run_directory=str(folder))
 

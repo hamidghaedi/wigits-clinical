@@ -23,6 +23,9 @@ for s in selected:
     for q in row['fastqs']:q.update(r1='/deliberately-absent-R1.fastq.gz',r2='/deliberately-absent-R2.fastq.gz')
     samples.append(row)
 case=dict(source,scope='case',samples=samples,expected_samples={'CASE_QC_CANARY':[s['sample_id'] for s in samples]})
+star=out/'synthetic-RNA.Log.final.out'
+star.write_text('Number of input reads | 100\nUniquely mapped reads number | 90\nUniquely mapped reads % | 90%\nNumber of reads mapped to multiple loci | 5\n% of reads mapped to multiple loci | 5%\n')
+case['additional_qc']=[str(star)]
 dm.save(out/'case_manifest.json',case)
 run=dict(case,scope='run',samples=[dict(s,run_id='RUN_QC_CANARY') for s in samples],expected_samples={'RUN_QC_CANARY':[s['sample_id'] for s in samples]})
 dm.save(out/'run_manifest.json',run)
