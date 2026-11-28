@@ -1,0 +1,172 @@
+import csv
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workflow'))
+import fir_data_management as dm
+import case_laboratory_qc as qc
+import managed_native as managed
+
+
+class FakeGlobus:
+    def __init__(self,fail=None):self.requests={};self.deleted=[];self.fail=fail;self.counter=0;self.done=set()
+    def mkdir(self,endpoint,path):Path(path).mkdir(parents=True,exist_ok=True)
+    def transfer(self,receipt,source,destination,items):
+        if Path(receipt).exists():return dm.read(receipt)['task_id']
+        self.counter+=1;task=str(self.counter);self.requests[task]=items;dm.save(receipt,dict(task_id=task));return task
+    def wait(self,task,receipt):
+        if task==self.fail:raise ValueError('Transfer failed')
+        for source,dest in ([] if task in self.done else self.requests.get(task,[])):
+            p=Path(dest);p.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(source,p)
+        self.done.add(task)
+        result=dict(status='SUCCEEDED',task_id=task);dm.save(receipt,result);return result
+    def call(self,command,remote):
+        p=Path(remote.split(':',1)[1])
+        if command=='stat':return dict(type='file') if p.is_file() else dict(code='NotFound')
+        if command=='rm':p.unlink();self.deleted.append(str(p));return {}
+        raise AssertionError(command)
+
+
+class StorageTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.cfg=dict(worker='fir',project_root=str(self.root/'project'),scratch_root=str(self.root/'scratch'),
+            nearline_root=str(self.root/'nearline'),rc2_alignment_root=str(self.root/'NAS/analysis/alignments'),
+            fir_collection='FIR',rc2_collection='RC2',replace_rc2_alignments=True)
+        self.run=self.root/'scratch/analysis/WiGiTS/test/A1';(self.run/'package').mkdir(parents=True)
+        self.libs={kind:dict(sample_submitter_id='KQ0001-'+suffix,analyte_type='RNA' if kind=='rna' else 'DNA')
+                   for kind,suffix in [('tumor','DNA'),('normal','gDNA'),('rna','RNA')]}
+        self.files=[]
+        for kind,lib in self.libs.items():
+            sid=lib['sample_submitter_id'];run='RUN_N' if kind=='normal' else 'RUN_R' if kind=='rna' else 'RUN_T'
+            folder=self.run/'results/KQ0001/alignments'/sid;folder.mkdir(parents=True)
+            bam=folder/(sid+('.bam' if kind=='rna' else '.redux.bam'));bam.write_bytes(b'original-bam');Path(str(bam)+'.bai').write_bytes(b'index')
+            if kind!='rna':
+                for suffix in ('redux.bqr.tsv','redux.jitter_params.tsv','redux.ms_table.tsv.gz','redux.duplicate_freq.tsv'):(folder/(sid+'.'+suffix)).write_bytes(b'context')
+                d=self.run/'results/KQ0001/bamtools'/sid;d.mkdir(parents=True);(d/(sid+'.bam_metric.flag_counts.tsv')).write_text('flags')
+            for mate in (1,2):
+                p=self.root/'scratch/fastq'/run/sid/f'{sid}_S1_L001_R{mate}_001.fastq.gz';p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'raw')
+                self.files.append(dict(sample_id=sid,run_id=run,lane=1,mate=str(mate),chunk='001',destination=str(p)))
+        self.m=dict(case_id='KQ0001',analysis_id='A1',run_directory=str(self.run),runnable_libraries=self.libs,files=self.files,source_files={})
+        dm.save(self.run/'package/case_manifest.json',self.m)
+        self.work=self.run/'stages/alignment/work/aa/bb';self.work.mkdir(parents=True);(self.work/'temporary.bam').write_bytes(b'work')
+        (self.work/'.command.sh').write_text('native command')
+        dm.checkpoint(self.run,self.cfg)
+        dm.save(dm.state(self.run)/'alignment_completed.json',dict(status='COMPLETED'))
+        dm.save(self.root/'project/qc/analyses/A1/metrics.json',dict(status='COMPLETE',analysis_id='A1'))
+
+    def test_checkpoint_preserves_redux_context_and_rna_identity(self):
+        rows=list(csv.DictReader((dm.state(self.run)/'restart.csv').open()))
+        self.assertEqual([r['filetype'] for r in rows],['redux_dir','bamtools_dir','redux_dir','bamtools_dir','bam','bai'])
+        self.assertEqual({r['sample_id'] for r in rows},{'KQ0001-DNA','KQ0001-gDNA','KQ0001-RNA'})
+        self.assertTrue(all(Path(r['filepath']).exists() for r in rows))
+        p=self.run/'results/KQ0001/alignments/KQ0001-DNA/KQ0001-DNA.redux.bqr.tsv';p.unlink()
+        with self.assertRaisesRegex(ValueError,'sidecar'):dm.checkpoint(self.run,self.cfg)
+
+    def test_early_cleanup_deletes_only_closed_stage_and_raw_replicas(self):
+        before=[p.read_bytes() for p in (self.run/'results').rglob('*.bam')]
+        out=dm.early_cleanup(self.run,self.cfg,False);self.assertFalse(out['apply']);self.assertTrue(Path(self.files[0]['destination']).exists())
+        dm.early_cleanup(self.run,self.cfg,True)
+        self.assertTrue(all(not Path(r['destination']).exists() for r in self.files))
+        self.assertFalse((self.work/'temporary.bam').exists());self.assertTrue((self.work/'.command.sh').exists())
+        self.assertEqual(before,[p.read_bytes() for p in (self.run/'results').rglob('*.bam')])
+        self.assertTrue((dm.state(self.run)/'restart.csv').exists())
+
+    def test_no_cleanup_before_retained_case_qc(self):
+        (self.root/'project/qc/analyses/A1/metrics.json').unlink()
+        with self.assertRaises(FileNotFoundError):dm.early_cleanup(self.run,self.cfg,True)
+        self.assertTrue(Path(self.files[0]['destination']).exists())
+
+    def test_shared_pending_input_is_not_deleted(self):
+        other=dict(self.m,analysis_id='A2',run_directory=str(self.root/'other'))
+        dm.save(self.root/'project/file_manifests/A2/case_manifest.json',other)
+        h=self.root/'other/state/head_job.txt';h.parent.mkdir(parents=True);h.write_text('77')
+        with patch.object(dm.subprocess,'check_output',return_value='77\n'):
+            with self.assertRaisesRegex(ValueError,'another active'):dm.early_cleanup(self.run,self.cfg,True)
+        self.assertTrue(Path(self.files[0]['destination']).exists())
+
+    def test_work_symlinks_do_not_delete_published_or_external_files(self):
+        outside=self.root/'keep.bam';outside.write_bytes(b'keep');(self.work/'link.bam').symlink_to(outside)
+        self.assertNotIn(outside,dm.work_bulk(self.run/'stages/alignment/work',[]))
+        dm.early_cleanup(self.run,self.cfg,True);self.assertTrue(outside.exists())
+
+    def test_return_mapping_uses_each_library_acquisition_and_original_nas_names(self):
+        rows=dm.transfer(self.run,self.cfg)
+        self.assertEqual(len(rows),6)
+        self.assertIn('/RUN_N/KQ0001-gDNA/KQ0001-gDNA.analysis_ready.bam',rows[2]['destination'])
+        self.assertTrue(all('.tar' not in r['nearline'] and '.cram' not in r['nearline'] for r in rows))
+        self.assertTrue(all(Path(r['source']).exists() for r in rows))
+
+    def test_no_archive_or_cleanup_until_all_selected_readers_complete(self):
+        with self.assertRaisesRegex(ValueError,'readers'):dm.transfer(self.run,self.cfg,True,FakeGlobus())
+        self.assertTrue(list((self.run/'results').rglob('*.bam')))
+
+    def test_failed_nearline_transfer_preserves_scratch(self):
+        dm.save(dm.state(self.run)/'analysis_completed.json',dict(status='COMPLETED'))
+        with self.assertRaisesRegex(ValueError,'Transfer failed'):dm.transfer(self.run,self.cfg,True,FakeGlobus(fail='1'))
+        self.assertEqual(len(list((self.run/'results').rglob('*.bam'))),3)
+
+    def test_stage_releases_scratch_return_can_fail_and_recover_independently(self):
+        dm.save(dm.state(self.run)/'analysis_completed.json',dict(status='COMPLETED'))
+        client=FakeGlobus();stage=dm.transfer(self.run,self.cfg,True,client,stage_only=True)
+        self.assertEqual(stage['status'],'STAGED');self.assertFalse(list((self.run/'results').rglob('*.bam')))
+        self.assertEqual(len(list((self.root/'nearline').rglob('*.bam'))),3);self.assertFalse(client.deleted)
+        client.fail='2'
+        with self.assertRaisesRegex(ValueError,'Transfer failed'):dm.transfer(self.run,self.cfg,True,client)
+        self.assertFalse(client.deleted)
+        client.fail=None
+        result=dm.transfer(self.run,self.cfg,True,client)
+        self.assertEqual(result['status'],'RETURNED');self.assertEqual(len(client.deleted),6)
+        self.assertEqual(len(list((self.root/'NAS').rglob('*.bam'))),3)
+        self.assertEqual(dm.transfer(self.run,self.cfg,True,client)['status'],'RETURNED')
+        self.assertTrue((self.root/'project/retained/A1/results/KQ0001/alignments/KQ0001-DNA/KQ0001-DNA.redux.bqr.tsv').exists())
+
+    def test_other_worker_policy_is_not_silently_used(self):
+        p=self.root/'bad.json';dm.save(p,dict(worker='narval'))
+        with self.assertRaisesRegex(ValueError,'Only the Fir'):dm.config(p)
+
+    def test_source_overlay_retains_native_rna_qc_without_analysis_edits(self):
+        text=managed.HOOK
+        self.assertIn('ch_align_rna_qc_tumor_out',text);self.assertIn('checkIfExists:true',text)
+        self.assertNotIn('SAGE(',text);self.assertNotIn('REDUX(',text)
+
+
+class AggregationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+        self.lab=self.root/'lab.csv';self.lab.write_text('case_submitter_id,sample_submitter_id,analyte_type,tumor_descriptor,specimen_type,tissue_preservation_method,lanes,fastq_parent_dir\nKQ0001,KQ0001-DNA,DNA,Primary,Tissue,Frozen,1,/nas/RUN_T/fastq\nKQ0002,KQ0002-DNA,DNA,Primary,Tissue,Frozen,1,/nas/RUN_T/fastq\n')
+        site=dict(laboratory_sources=[dict(glob=str(self.lab),phase='Phase_1')],lab_qc=dict(reference_profiles=[dict(reference='/reference.fa',fai='/reference.fa.fai')],logo='/logo',css='/css'))
+        self.site=self.root/'site.json';dm.save(self.site,site)
+        self.cfg=dict(project_root=str(self.root),site_config=str(self.site))
+        self.add('A1')
+
+    def add(self,aid):
+        sid='KQ0001-DNA';d=self.root/'qc/analyses'/aid/'libraries'/sid;d.mkdir(parents=True)
+        names=[sid+'.wgs_metrics.txt',sid+'.insert_size_metrics.txt',sid+'.bammetrics.version.txt',sid+'.picard.version.txt']+[sid+'_L001.fastp.'+suffix for suffix in ('json','html','version.txt')]
+        for n in names:(d/n).write_text('retained')
+        sample=dict(sample_id=sid,run_id='KQ0001',acquisition_run_id='RUN_T',metrics_directory=str(d),fastqs=[dict(label='L001',r1='/deleted.fastq',r2='/deleted.fastq')],bam='/deleted.bam')
+        dm.save(self.root/'qc/analyses'/aid/'metrics.json',dict(status='COMPLETE',analysis_id=aid,samples=[sample]))
+
+    def test_posthoc_uses_retained_metrics_without_raw_or_bam(self):
+        out=qc.aggregate('RUN_T',self.cfg);m=dm.read(out['manifest'])
+        self.assertEqual(m['missing_samples'],['KQ0002-DNA']);self.assertEqual(m['samples'][0]['run_id'],'RUN_T')
+        self.assertEqual(set(m['samples'][0]['reuse']),{'fastp','insert','coverage'})
+        self.assertEqual(m['original_expected_samples']['RUN_T'],['KQ0001-DNA','KQ0002-DNA'])
+        self.assertIn('PARTIAL',m['run_notes']['RUN_T'])
+
+    def test_duplicate_attempts_require_explicit_selection(self):
+        self.add('A2')
+        with self.assertRaisesRegex(ValueError,'Multiple QC attempts'):qc.aggregate('RUN_T',self.cfg)
+        out=qc.aggregate('RUN_T',self.cfg,['KQ0001-DNA=A2']);self.assertIn('/A2/',dm.read(out['manifest'])['samples'][0]['metrics_directory'])
+
+    def test_missing_retained_metric_does_not_trigger_recomputation(self):
+        next((self.root/'qc/analyses/A1/libraries/KQ0001-DNA').glob('*.wgs_metrics.txt')).unlink()
+        with self.assertRaisesRegex(ValueError,'Retained metrics incomplete'):qc.aggregate('RUN_T',self.cfg)
+
+if __name__=='__main__':unittest.main()

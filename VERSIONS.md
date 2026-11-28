@@ -128,3 +128,5 @@ Frontenac (CAC, Queen's University): Slurm, accounts `def-hpcg6049_cpu` / `def-h
 have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for `TMPDIR` and
 `APPTAINER_TMPDIR`. Containers are shared from
 `containers/NXF_SINGULARITY_CACHEDIR/`.
+
+Fir storage management component: native-intake/v1.4.0 candidate. Native tools and scientific resources remain pinned as v1.3.0; see docs/FIR_DATA_MANAGEMENT.md.

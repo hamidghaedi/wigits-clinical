@@ -1,0 +1,149 @@
+# Fir data management
+
+Native intake v1.4.0 adds an explicitly selected Fir storage policy. Existing
+packages, completed analyses, source FASTQs on RC2 and old archive contracts are
+unchanged. The native caller/reference/resource settings remain those in v1.3.0.
+This is a new execution route, not a rewrite of an old run or automatic recovery
+of a failed batch.
+
+```mermaid
+flowchart TD
+  A[Canonical FASTQs and original lab manifest] --> B[Native alignment, REDUX and BAMTOOLS]
+  B --> C[Retain BAMs, REDUX sidecars and RNA QC]
+  C --> D[Per-case laboratory QC]
+  D --> E[Delete consumed scratch FASTQs and preparation intermediates]
+  E --> F[Native downstream tools, ORANGE and selected CH / neo extensions]
+  F --> G[Retain compact results on project]
+  G --> H[Separate Slurm job: Globus BAM / index copies to nearline]
+  H --> I[Delete scratch BAMs and completed bulk work; release case slot]
+  I --> J[Separate Slurm job: Globus return to RC2]
+  J --> K[Delete temporary nearline BAM / index copies]
+```
+
+## Select for new work
+
+Install the released workflow as usual. Copy
+`workflow/conf/fir_data_management.example.json` to project
+`config/data_management.json`, binding `site_config` to the exact source profile
+used for the new packages. Add its absolute path as `data_management` in that
+shared native site JSON. The normal original-laboratory preparer projects it into
+`site.env`; the normal launcher freezes it as `package/data_management.json`.
+Only packages containing this file use the new route. Never edit old site.env,
+package symlinks or completed analysis to opt it in retrospectively.
+
+An isolated native-source overlay restores retained STAR and duplicate-marking
+QC to native MultiQC on a restart from RNA BAM. It changes no caller, annotation,
+reference or scientific setting. The published native source at
+79cd1147dbf92665711aaf35397f66a59f305248 is the input. The patch anchor is the
+REDUX boundary in `workflows/wgts.nf`; original source stays intact. A prepared
+pinned source can be bound with `managed_native_source` in the policy. Otherwise
+`managed_native.py source` prepares one isolated clean clone per base/hook. Keep
+its metadata with the execution. Native existing-output inputs (`redux_dir`,
+`bamtools_dir`, RNA `bam`/`bai`) follow the upstream 3.0.0 `docs/usage.md` sections
+"REDUX alignments", "Starting from existing outputs" and manual process selection.
+
+## Early retirement and restart
+
+Native preparation is a separate successful invocation with
+`--processes_manual alignment,redux,bamtools`. Retain independent published copies
+and every REDUX BQR/jitter/microsatellite/duplicate-frequency sidecar. Retain measured
+RNA STAR/duplicate-marking QC. Per-case lab QC uses unchanged QC-only fastp,
+Parabricks bammetrics (32 CPUs, MAPQ/baseQ20, cap250), BAMTOOLS duplicate flags,
+and Picard insert-size metrics. Native RNA metrics accompany the per-case report.
+
+Once this stage and its QC succeed, the exact FASTQs named by the generated case
+SSOT and closed-stage bulk intermediates are retired. The owner confirms original
+raw copies remain elsewhere: there is no NAS/nearline source search or bulk hash
+pass. A FASTQ still referenced by another active/pending enrolled analysis stays
+on scratch. Retain commands, versions, traces, logs and deletion journal. No task
+from the closed preparation stage is still running at this boundary.
+
+`state/data_management/restart.csv` starts native downstream work without repeating
+alignment or REDUX. It is an explicit native existing-output restart, distinct from
+ordinary `-resume`. Keep the downstream work/cache while it is incomplete; remove
+bulk products only when consumers close. A stored checkpoint skips preparation on
+a managed resume. No CRAM is created. Stage-one RNA QC is restored to downstream
+native MultiQC, including when native alignment subworkflows skip existing BAMs.
+
+## Nearline is a temporary return relay
+
+The separate `run_data_management.sbatch --stage RUN POLICY` uses authenticated
+Globus API transfers, not a compute-node `/nearline` mount. The owner explicitly
+permits loose BAM/index temporary staging. One bounded transfer contains the
+selected case's BAMs/indexes, without tar or recompression. It records a saved
+submission ID/request and task receipt, with normal Globus checksum verification.
+There is no additional full-content hash. A failed/unfinished copy never permits
+source removal.
+
+After nearline copy success, remove scratch BAM/index replicas and completed bulk
+native/extension work. The case controller waits for this scratch-release job,
+not for tape migration or RC2 return. That job submits an independent return job;
+its task ID/state survives controller exit. Nearline tape residency is not assumed
+or required; if migration occurs first, Globus may have to recall the file.
+
+Return destinations are explicit per acquisition run and laboratory sample:
+`/mnt/CHIDATA/projects/MOHCCN/analysis/alignments/<run>/<sample>/<sample>.analysis_ready.bam`
+and `.bam.bai`. Tumour, normal and RNA keep their own runs. Latest RC2 listings on
+November28 confirmed these roots and names. Existing replacement is an explicit
+Fir policy field. Globus may replace each mapped file; a BAM/index pair is not an
+atomic multi-file transaction, so coordinate replacement with NAS readers.
+The former Frontenac-only rsync return helper is not repurposed silently.
+
+After **the whole RC2 transfer succeeds**, remove only the explicitly staged
+nearline files. A failed return retains nearline copies and its saved task. Retry
+only this reusable storage entry, preserving the completed analysis:
+
+```bash
+sbatch --account=def-ghaedi --export=ALL \
+  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
+  /scratch/ghaedi/mohcc/analysis/WiGiTS/VERSION/ANALYSIS \
+  /path/to/frozen/package/data_management.json
+```
+
+Keep the Globus CLI authenticated on the execution host; no package installation
+or credentials are shipped. Interrupted jobs reuse saved transfer IDs. The policy
+is currently Fir-only; Narval/Nibi/Frontenac settings are not silently enabled.
+Use `fir_data_management.py transfer --run-dir RUN --config POLICY` for a preview.
+Only `--apply` transfers/deletes; it additionally requires the managed selected-
+analysis completion marker. Old runs are not falsely marked complete by this tool.
+
+## Retained objects
+
+Project `retained/<analysis_id>/` stores compact native and extension results,
+reports, all VCFs/CN/SV/RNA tables, selected/exported evidence, REDUX sidecars,
+source manifests, stage logs and receipts. Final BAM/index custody moves from
+scratch to nearline to RC2 and is recorded in `returned.json`. No identity/QC
+hold or scientific-review status is cleared by transfer/cleanup.
+
+## Post-hoc run-level report
+
+```bash
+export WIGITS_WORKFLOW_DIR=/path/to/released/workflow
+export WIGITS_DATA_MANAGEMENT_CONFIG=/path/to/shared/data_management.json
+bash "$WIGITS_WORKFLOW_DIR/run_level_multiqc_report.sh" ORIGINAL_RUN_ID
+```
+
+This submits a Slurm job. It reads original lab CSVs through the maintained intake
+normalisation and gathers project `qc/analyses/*/metrics.json`, selecting only
+libraries from this acquisition run. Per-case results span different tumour and
+normal sequencing runs; they are not mistaken for a sequencing-run cohort.
+Missing libraries produce a conspicuous PARTIAL warning/list. Multiple attempts
+for one library stop with the candidate analysis IDs; select explicitly:
+`--select LAB_SAMPLE_ID=ANALYSIS_ID`. It does not choose the newest timestamp.
+
+The same existing Phase1 logo/styles, metrics and plots are reused. All heavy QC
+runs per case before early cleanup; run aggregation reuses only small artifacts.
+It does not recall/scan a BAM or FASTQ. Per-case and run HTMLs are staged through
+the existing stager into project `<phase>/qc_reports/<original_run>/` with distinct
+case filenames. Off-worker copying to central archive/Laptop_sync remains the
+existing delivery mechanism; worker publication alone is not a Drive receipt.
+Do not retire the old full-run dispatcher in frozen packages. Managed invocations
+suppress its hook locally and retain original-manifest membership for manual QC.
+
+## Admission and failure
+
+Use two **afterok** chains for new managed batches. The head waits for scratch
+release; native or storage failure stops its chain instead of admitting the next
+case into the same quota failure. Other chains may continue. Independent RC2 return
+failure remains recoverable without rerunning scientific work. This is not a dynamic
+scheduler or a guarantee that two full preparations fit every worker quota.

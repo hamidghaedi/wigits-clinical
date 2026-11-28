@@ -1,0 +1,13 @@
+{
+  "worker": "fir",
+  "project_root": "/home/ghaedi/projects/def-ghaedi/ghaedi/mohcc",
+  "scratch_root": "/scratch/ghaedi/mohcc",
+  "site_config": "/home/ghaedi/projects/def-ghaedi/ghaedi/mohcc/config/native_site.json",
+  "nearline_root": "/nearline/def-ghaedi/ghaedi/MOHCCN/return_staging",
+  "fir_collection": "8dec4129-9ab4-451d-a45f-5b4b8471f7a3",
+  "rc2_collection": "2c9571ec-c412-11f1-b02c-0affd5e180af",
+  "rc2_alignment_root": "/mnt/CHIDATA/projects/MOHCCN/analysis/alignments",
+  "replace_rc2_alignments": true,
+  "account": "def-ghaedi",
+  "globus": "globus"
+}

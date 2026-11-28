@@ -6,6 +6,7 @@
 set -eo pipefail
 HERE="${WIGITS_WORKFLOW_DIR:?Set WIGITS_WORKFLOW_DIR to the frozen release workflow directory}"
 source "${WIGITS_SITE_ENV:-$HERE/conf/frontenac_paths.env}"
+if [[ "${WIGITS_MANAGED_QC:-0}" == 1 ]]; then unset WIGITS_LAB_QC_CONFIG; fi
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load "$NEXTFLOW_MODULE" "$APPTAINER_MODULE"
 set -u
@@ -14,7 +15,7 @@ TASK_ROOT="$(readlink -m "${2:?execution directory}")"
 shift 2
 mkdir -p "$TASK_ROOT/logs"
 cd "$TASK_ROOT"
-RELEASE_COMMIT="$(git -C "$HERE" rev-parse HEAD)"
+RELEASE_COMMIT="${WIGITS_WORKFLOW_COMMIT:-$(git -C "$HERE" rev-parse HEAD)}"
 export NXF_APPTAINER_CACHEDIR="$CONTAINER_DIR" NXF_SINGULARITY_CACHEDIR="$CONTAINER_DIR"
 export APPTAINER_CACHEDIR="${WIGITS_APPTAINER_CACHE:-$CONTAINER_DIR}" NXF_ANSI_LOG=false
 export NXF_SYNTAX_PARSER=v1

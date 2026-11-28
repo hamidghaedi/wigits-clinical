@@ -93,7 +93,7 @@ copy_once() {
 }
 copy_once "$manifest" "$package/samplesheet.csv"
 copy_once "$config" "$package/site.env"
-for name in input_plan.json release.json case_manifest.json laboratory.json clinical_context.json native_runtime.config; do
+for name in input_plan.json release.json case_manifest.json laboratory.json clinical_context.json native_runtime.config site_profile.json; do
     [[ ! -f "$(dirname "$manifest")/$name" ]] || copy_once "$(dirname "$manifest")/$name" "$package/$name"
 done
 if [[ -e "$package/workflow" || -L "$package/workflow" ]]; then
@@ -122,6 +122,18 @@ if [[ -f "$run_dir/state/head_job.txt" ]]; then
     previous="$(cat "$run_dir/state/head_job.txt")"
     if [[ -n "$(squeue -h -j "$previous" -o '%i')" ]]; then
         echo "Previous head $previous is still active" >&2; exit 2
+    fi
+fi
+if [[ -n "${WIGITS_DATA_MANAGEMENT_CONFIG:-}" ]]; then
+    copy_once "$WIGITS_DATA_MANAGEMENT_CONFIG" "$package/data_management.original.json"
+    if [[ ! -f "$package/data_management.json" ]]; then
+        python3 - "$package" <<'POLICY'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1]);d=json.loads((p/'data_management.original.json').read_text())
+d['site_config']=str(p/'site_profile.json')
+(p/'data_management.json').write_text(json.dumps(d,indent=2)+'\n')
+POLICY
     fi
 fi
 native_args=()

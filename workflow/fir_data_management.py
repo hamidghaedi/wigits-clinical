@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""Fir storage lifecycle. Preview by default; only --apply retires literal files.
+
+Native alignment checkpoint -> per-case QC -> early cleanup -> native downstream
+-> independent Globus nearline/RC2 return. No CRAM conversion or raw-source probe.
+"""
+import argparse
+import csv
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import time
+
+VERSION = '1.0.0'
+HERE = Path(__file__).resolve().parent
+
+
+def read(path): return json.loads(Path(path).read_text())
+def save(path, data):
+    path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
+    temp=path.with_name(path.name+'.writing');temp.write_text(json.dumps(data,indent=2)+'\n');os.replace(temp,path)
+def now(): return datetime.now(timezone.utc).isoformat()
+def inside(path, root):
+    p=Path(path).resolve();root=Path(root).resolve()
+    if p==root or not p.is_relative_to(root):raise ValueError('Path outside configured tree: '+str(path))
+    return p
+
+def config(path):
+    cfg=read(path)
+    if cfg.get('worker')!='fir':raise ValueError('Only the Fir storage policy is implemented')
+    return cfg
+
+def manifest(run): return read(Path(run)/'package/case_manifest.json')
+def state(run): return Path(run)/'state/data_management'
+def unique(paths, label):
+    paths=list(paths)
+    if len(paths)!=1:raise ValueError('Expected one '+label+': '+str(paths))
+    return paths[0]
+
+def alignment(run, lib, case):
+    folder=Path(run)/'results'/case/'alignments'/lib['sample_submitter_id']
+    bam=unique(folder.glob('*.bam'),'published BAM for '+lib['sample_submitter_id'])
+    bai=unique([p for p in (Path(str(bam)+'.bai'),bam.with_suffix('.bai')) if p.is_file()],'BAM index')
+    if any(p.is_symlink() or not p.is_file() or p.stat().st_size==0 for p in (bam,bai)):
+        raise ValueError('Checkpoint alignments must be independent published regular files')
+    return bam,bai
+
+def checkpoint(run, cfg):
+    run=Path(run).resolve();case=manifest(run);rows=[];alns=[]
+    for kind,lib in case['runnable_libraries'].items():
+        bam,bai=alignment(run,lib,case['case_id']);sid=lib['sample_submitter_id']
+        base=dict(group_id=case['case_id'],subject_id=case['case_id'],sample_id=sid,
+                  sample_type='tumor' if kind=='rna' else kind,sequence_type='rna' if kind=='rna' else 'dna',info='')
+        if kind=='rna':
+            rows.extend([dict(base,filetype='bam',filepath=str(bam)),dict(base,filetype='bai',filepath=str(bai))])
+        else:
+            for suffix in ('redux.bqr.tsv','redux.jitter_params.tsv','redux.ms_table.tsv.gz','redux.duplicate_freq.tsv'):
+                if not (bam.parent/(sid+'.'+suffix)).is_file():raise ValueError('Missing REDUX restart sidecar: '+sid+'.'+suffix)
+            rows.append(dict(base,filetype='redux_dir',filepath=str(bam.parent)))
+            metrics=run/'results'/case['case_id']/'bamtools'/sid
+            if not (metrics/(sid+'.bam_metric.flag_counts.tsv')).is_file():raise ValueError('Missing published BAMTOOLS metrics')
+            rows.append(dict(base,filetype='bamtools_dir',filepath=str(metrics)))
+        acquisitions={f['run_id'] for f in case['files'] if f['sample_id']==sid}
+        if len(acquisitions)!=1:raise ValueError('A combined multi-run alignment needs an explicit return mapping: '+sid)
+        alns.append(dict(sample_id=sid,kind=kind,acquisition_run_id=next(iter(acquisitions)),bam=str(bam),bai=str(bai)))
+    dest=state(run);dest.mkdir(parents=True,exist_ok=True)
+    with (dest/'restart.csv').open('w',newline='') as f:
+        w=csv.DictWriter(f,fieldnames=['group_id','subject_id','sample_id','sample_type','sequence_type','filetype','info','filepath']);w.writeheader();w.writerows(rows)
+    result=dict(version=VERSION,case_id=case['case_id'],analysis_id=case['analysis_id'],run_directory=str(run),
+                status='ALIGNMENT_CHECKPOINT',alignments=alns,restart_samplesheet=str(dest/'restart.csv'),recorded_at=now())
+    save(dest/'checkpoint.json',result);return result
+
+
+def unlink_files(paths, journal, apply):
+    removed=0;total=0
+    journal=Path(journal)
+    if apply:journal.parent.mkdir(parents=True,exist_ok=True)
+    for path in dict.fromkeys(Path(p) for p in paths):
+        if not path.exists():continue
+        if path.is_symlink() or not path.is_file():raise ValueError('Refuse nonregular deletion: '+str(path))
+        size=path.stat().st_size;total+=size
+        if apply:
+            with journal.open('a') as f:
+                f.write(json.dumps(dict(path=str(path),bytes=size,action='unlink',recorded_at=now()))+'\n');f.flush();os.fsync(f.fileno())
+            path.unlink();removed+=1
+    return dict(files=removed if apply else len(paths),logical_bytes=total,apply=apply)
+
+
+def work_bulk(work, retained):
+    protected={p.resolve() for p in retained if p.is_file()}
+    found=[]
+    for folder,dirs,files in os.walk(work,followlinks=False):
+        dirs[:]=[d for d in dirs if not (Path(folder)/d).is_symlink()]
+        for name in files:
+            p=Path(folder)/name
+            if p.is_symlink() or p.resolve() in protected or name.startswith('.command') or name in ('versions.yml','.exitcode'):continue
+            if p.is_file() and (p.stat().st_size>=1024**2 or name.endswith(('.bam','.bai','.cram','.fastq.gz','.fq.gz'))):found.append(p)
+    return found
+
+
+def early_cleanup(run,cfg,apply=False):
+    run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    cp=read(state(run)/'checkpoint.json');case=manifest(run)
+    qc=read(Path(cfg['project_root'])/'qc/analyses'/case['analysis_id']/'metrics.json')
+    if qc['status']!='COMPLETE' or qc['analysis_id']!=case['analysis_id']:raise ValueError('Per-case metrics are not retained')
+    if not (state(run)/'alignment_completed.json').is_file():raise ValueError('Alignment stage has not finished')
+    # The generated SSOT identifies exact processing replicas. Owner confirms
+    # the originals exist elsewhere: no NAS probe, tape recall or content hash.
+    fastqs=[inside(f['destination'],Path(cfg['scratch_root'])/'fastq') for f in case['files']]
+    for other in (Path(cfg['project_root'])/'file_manifests').glob('*/case_manifest.json'):
+        m=read(other)
+        if m['analysis_id']==case['analysis_id']:continue
+        if not set(fastqs)&{Path(x['destination']).resolve() for x in m.get('files',[])}:continue
+        head=Path(m['run_directory'])/'state/head_job.txt'
+        if head.exists():
+            job=head.read_text().strip()
+            if subprocess.check_output(['squeue','-h','-j',job,'-o','%i'],text=True).strip():
+                raise ValueError('Shared FASTQ still enrolled in another active/pending analysis: '+m['analysis_id'])
+    # Phase one is a closed native execution. No task in it remains a reader.
+    retained=list((run/'results').rglob('*'))
+    paths=[*fastqs,*work_bulk(run/'stages/alignment/work',retained),*work_bulk(run/'stages/lab_qc/work',retained)]
+    result=unlink_files(paths,state(run)/'cleanup.jsonl',apply)
+    if apply:save(state(run)/'early_cleanup.json',dict(result,checkpoint=cp['restart_samplesheet'],recorded_at=now()))
+    return result
+
+
+def retain_compact(run,cfg):
+    run=Path(run);m=manifest(run);dest=Path(cfg['project_root'])/'retained'/m['analysis_id']
+    for name in ('results','package','logs','state','extensions','stages'):
+        source=run/name
+        if not source.is_dir():continue
+        # Keep the entire compact result set, not a report-only whitelist. Large
+        # alignment files have their own explicit nearline/RC2 custody route.
+        def omit(folder,names):return [n for n in names if n in ('work','.nextflow') or ((Path(folder)/n).is_symlink() and (Path(folder)/n).is_dir()) or n.endswith(('.bam','.bai','.cram','.crai'))]
+        shutil.copytree(source,dest/name,dirs_exist_ok=True,ignore=omit)
+    return str(dest)
+
+
+class Globus:
+    def __init__(self,executable='globus'):self.executable=executable
+    def call(self,*args):
+        p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=120)
+        return json.loads(p.stdout)
+    def task(self,task):return self.call('task','show',task)
+    def transfer(self,receipt,source,destination,items):
+        receipt=Path(receipt)
+        if receipt.exists():return read(receipt)['task_id']
+        request=receipt.with_suffix('.request.json')
+        if not request.exists():
+            save(request,dict(DATA_TYPE='transfer',submission_id=self.call('api','transfer','GET','/submission_id')['value'],
+                source_endpoint=source,destination_endpoint=destination,verify_checksum=True,
+                DATA=[dict(DATA_TYPE='transfer_item',source_path=a,destination_path=b,recursive=False) for a,b in items]))
+        task=self.call('api','transfer','POST','/transfer','--body-file',request)['task_id']
+        save(receipt,dict(task_id=task));return task
+    def wait(self,task,receipt):
+        while True:
+            result=self.task(task);save(receipt,result)
+            if result['status']=='SUCCEEDED':return result
+            if result['status']!='ACTIVE':raise ValueError('Transfer failed; copies retained: '+task)
+            time.sleep(30)
+    def mkdir(self,endpoint,path):
+        # CLI mkdir is not recursive. Only materialise bounded configured paths.
+        p=Path(path);anc=[]
+        while str(p) not in ('/','.'):
+            anc.append(p);p=p.parent
+        for p in reversed(anc):
+            reply=self.call('stat',endpoint+':'+str(p))
+            if reply.get('code')=='NotFound':self.call('mkdir',endpoint+':'+str(p))
+
+
+def transfer_plan(run,cfg):
+    run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    m=manifest(run);cp=read(state(run)/'checkpoint.json');rows=[]
+    for aln in cp['alignments']:
+        sid=aln['sample_id'];seqrun=aln['acquisition_run_id']
+        for kind in ('bam','bai'):
+            source=aln[kind];filename=sid+'.analysis_ready.bam'+('.bai' if kind=='bai' else '')
+            near=str(Path(cfg['nearline_root'])/m['analysis_id']/seqrun/sid/filename)
+            dest=str(Path(cfg['rc2_alignment_root'])/seqrun/sid/filename)
+            rows.append(dict(source=source,nearline=near,destination=dest,bytes=Path(source).stat().st_size if Path(source).exists() else None))
+    return rows
+
+
+def transfer(run,cfg,apply=False,client=None,stage_only=False):
+    run=Path(run).resolve();st=state(run);st.mkdir(parents=True,exist_ok=True)
+    plan=st/'return_plan.json'
+    rows=read(plan) if plan.exists() else transfer_plan(run,cfg)
+    for row in rows:
+        inside(row['source'],run/'results')
+        inside(row['nearline'],cfg['nearline_root'])
+        inside(row['destination'],cfg['rc2_alignment_root'])
+    if not apply:return rows
+    if not plan.exists():save(plan,rows)
+    if not (st/'analysis_completed.json').is_file():raise ValueError('Selected native and optional readers have not completed')
+    if not cfg.get('replace_rc2_alignments',False):raise ValueError('Explicit existing-NAS replacement policy is required')
+    client=client or Globus(cfg.get('globus','globus'))
+    with (st/'.transfer.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if (st/'returned.json').exists():return read(st/'returned.json')
+        retained=retain_compact(run,cfg)
+        for row in rows:client.mkdir(cfg['fir_collection'],str(Path(row['nearline']).parent))
+        task=client.transfer(st/'nearline_task.json',cfg['fir_collection'],cfg['fir_collection'],[(r['source'],r['nearline']) for r in rows])
+        client.wait(task,st/'nearline_status.json')
+        save(st/'nearline_staged.json',dict(status='STAGED',task_id=task,recorded_at=now()))
+        # Only after successful full BAM/index transfer; no tape-wait requirement
+        # for this owner-authorized temporary relay use.
+        unlink_files([Path(r['source']) for r in rows],st/'cleanup.jsonl',True)
+        # Retain final outputs and logs before retiring completed downstream work.
+        protected=[*list((run/'results').rglob('*')),*list((run/'extensions/results').rglob('*'))]
+        bulk=work_bulk(run/'work',protected)+work_bulk(run/'extensions/work',protected)
+        unlink_files(bulk,st/'cleanup.jsonl',True)
+        if stage_only:return read(st/'nearline_staged.json')
+        for row in rows:client.mkdir(cfg['rc2_collection'],str(Path(row['destination']).parent))
+        task=client.transfer(st/'rc2_task.json',cfg['fir_collection'],cfg['rc2_collection'],[(r['nearline'],r['destination']) for r in rows])
+        client.wait(task,st/'rc2_status.json')
+        # Entire explicit pair set succeeded. Never delete on submission alone.
+        for row in rows:
+            remote=cfg['fir_collection']+':'+row['nearline']
+            if client.call('stat',remote).get('type')=='file':client.call('rm',remote)
+        result=dict(status='RETURNED',rows=rows,retained=retained,rc2_task=task,recorded_at=now())
+        save(st/'returned.json',result);save(Path(retained)/'state/data_management/returned.json',result)
+        return result
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['checkpoint','early-cleanup','stage','transfer','retain'])
+    p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
+    a=p.parse_args();cfg=config(a.config)
+    if a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
+    elif a.action=='early-cleanup':result=early_cleanup(a.run_dir,cfg,a.apply)
+    elif a.action in ('stage','transfer'):result=transfer(a.run_dir,cfg,a.apply,stage_only=a.action=='stage')
+    else:result=retain_compact(a.run_dir,cfg)
+    print(json.dumps(result,indent=2))
+
+if __name__=='__main__':main()

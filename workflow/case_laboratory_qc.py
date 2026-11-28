@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Retain case/library QC and assemble acquisition-run MultiQC from small products.
+
+Run discovery uses original laboratory CSVs. Multiple successful attempts require
+explicit --select SAMPLE=ANALYSIS; missing libraries remain prominently disclosed.
+No post-hoc BAM or FASTQ analysis, byte counting or raw-data hashing.
+"""
+import argparse
+import csv
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+from fir_data_management import read,save,manifest,state,alignment,unique
+import prepare_native_manifest as intake
+
+
+def case_input(run,cfg):
+    run=Path(run).resolve();m=manifest(run);site=read(cfg['site_config']);samples=[]
+    root=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id'];root.mkdir(parents=True,exist_ok=True)
+    for kind,lib in m['runnable_libraries'].items():
+        if kind=='rna':continue
+        sid=lib['sample_submitter_id'];bam,bai=alignment(run,lib,m['case_id']);fq=[]
+        files=[f for f in m['files'] if f['sample_id']==sid]
+        acquisitions={f['run_id'] for f in files}
+        if len(acquisitions)!=1:raise ValueError('Per-acquisition QC needs an explicit multi-run alignment binding')
+        pairs={}
+        for f in files:pairs.setdefault((f['lane'],f.get('chunk','001')), {})[str(f['mate'])]=f
+        for (lane,chunk),mates in sorted(pairs.items()):
+            if set(mates)!={'1','2'}:raise ValueError('Missing mate in case SSOT')
+            r1,r2=(Path(mates[x]['destination']) for x in ('1','2'))
+            fq.append(dict(label=f'L{int(lane):03d}_C{chunk}',r1=str(r1),r2=str(r2),input_gib=(r1.stat().st_size+r2.stat().st_size)/2**30))
+        metrics=run/'results'/m['case_id']/'bamtools'/sid
+        flags=metrics/(sid+'.bam_metric.flag_counts.tsv');summary=metrics/(sid+'.bam_metric.summary.tsv')
+        # Published native metadata stays small and independent of work paths.
+        versions=root/(sid+'.source_versions.json')
+        published=run/'stages/alignment/results/pipeline_info/nf_core_oncoanalyser_software_mqc_versions.yml'
+        if published.exists():shutil.copy2(published,versions)
+        else:save(versions,{})
+        samples.append(dict(run_id=m['case_id'],acquisition_run_id=next(iter(acquisitions)),sample_id=sid,
+            bam=str(bam),bai=str(bai),bam_gib=bam.stat().st_size/2**30,
+            bamtools_flags=str(flags),bamtools_summary=str(summary),source_versions=str(versions),fastqs=fq))
+    profile=unique(site['lab_qc']['reference_profiles'],'reference profile')
+    data=dict(scope='case',samples=samples,expected_samples={m['case_id']:[s['sample_id'] for s in samples]},
+              reference=profile['reference'],fai=profile['fai'],logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
+    data['additional_qc']=list(read(state(run)/'rna_qc.json').get(m['case_id'],{}).values())
+    save(state(run)/'case_qc_manifest.json',data);return data
+
+
+def retain_case(run,cfg):
+    run=Path(run).resolve();m=manifest(run);data=read(state(run)/'case_qc_manifest.json')
+    source=run/'stages/lab_qc/results'/m['case_id']
+    if not (source/'_SUCCESS').is_file():raise ValueError('Per-case QC has not completed')
+    dest=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id']
+    shutil.copytree(source,dest/'report',dirs_exist_ok=True)
+    samples=[]
+    for s in data['samples']:
+        row=dict(s);sid=s['sample_id'];root=dest/'libraries'/sid;root.mkdir(parents=True,exist_ok=True)
+        for p in (source/'qc').iterdir():
+            if p.is_file() and (p.name.startswith(sid+'.') or p.name.startswith(sid+'_')):shutil.copy2(p,root/p.name)
+        for key in ('bamtools_flags','source_versions'):
+            p=Path(s[key]);shutil.copy2(p,root/p.name);row[key]=str(root/p.name)
+        row['metrics_directory']=str(root);samples.append(row)
+    # Retain RNA STAR/duplicate-marking QC, even though coverage summary is DNA.
+    rna=dest/'rna';rna.mkdir(exist_ok=True)
+    for p in (run/'stages/alignment/results'/m['case_id']).rglob('*'):
+        if p.is_file() and p.suffix not in ('.bam','.bai') and ('star' in str(p).lower() or 'markdup' in p.name.lower()):
+            rel=p.relative_to(run/'stages/alignment/results'/m['case_id']);q=rna/rel;q.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,q)
+    result=dict(status='COMPLETE',case_id=m['case_id'],analysis_id=m['analysis_id'],samples=samples,
+                source_files=m['source_files'],case_manifest=str(run/'package/case_manifest.json'))
+    save(dest/'metrics.json',result)
+    stage_case_reports(run,cfg,m,source)
+    return result
+
+
+def stage_case_reports(run,cfg,m,source):
+    site=read(cfg['site_config']);tool=site['lab_qc'].get('stager')
+    if not tool:return
+    root=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id']
+    mapping=root/'delivery.json'
+    runs=sorted({f['run_id'] for f in m['files'] if f['sample_id'] in {s['sample_submitter_id'] for k,s in m['runnable_libraries'].items() if k!='rna'}})
+    report=unique(source.glob('*.multiqc_report.html'),'case QC HTML')
+    save(mapping,dict(reports=[dict(phase=m['phase'],run_id=r,analysis_id=m['analysis_id'],source=str(report),filename=m['analysis_id']+'_lab_multiqc_report.html') for r in runs]))
+    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',cfg['project_root']],check=True)
+
+
+def deliver_aggregate(run_id,cfg):
+    root=Path(cfg['project_root'])/'qc/runs'/run_id;m=read(root/'manifest.json')
+    site=read(cfg['site_config']);tool=site['lab_qc'].get('stager')
+    if not tool:return dict(status='STAGED_PROJECT_QC',path=str(root))
+    phase=m['phase'];report=root/'results'/run_id/(run_id+'.multiqc_report.html')
+    mapping=root/'delivery.json';save(mapping,dict(reports=[dict(phase=phase,run_id=run_id,analysis_id='run-level',source=str(report),filename=run_id+'.multiqc_report.html')]))
+    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',cfg['project_root']],check=True)
+    return read(mapping)
+
+
+def reuse(s):
+    root=Path(s['metrics_directory']);sid=s['sample_id'];files={p.name:str(p) for p in root.iterdir() if p.is_file()}
+    fastp={k:v for k,v in files.items() if '.fastp.' in k}
+    insert={k:v for k,v in files.items() if k.startswith(sid+'.insert_size') or k==sid+'.picard.version.txt'}
+    coverage={k:v for k,v in files.items() if k in (sid+'.wgs_metrics.txt',sid+'.bammetrics.version.txt',sid+'.coverage.bed',sid+'.coverage.interval_list')}
+    required=[sid+'.wgs_metrics.txt',sid+'.insert_size_metrics.txt',sid+'.bammetrics.version.txt',sid+'.picard.version.txt']
+    required += [sid+'_'+q['label']+'.fastp.'+suffix for q in s['fastqs'] for suffix in ('json','html','version.txt')]
+    if any(n not in files for n in required):raise ValueError('Retained metrics incomplete: '+sid)
+    return dict(fastp=dict(files=fastp),insert=dict(files=insert),coverage=dict(files=coverage,producer='parabricks.bammetrics'))
+
+
+def aggregate(run_id,cfg,selections=()):
+    site=read(cfg['site_config']);paths,phases=intake.source_paths(site,[]);labs,sources=intake.laboratory(paths,None,phases)
+    expected={r['sample_submitter_id']:r for r in labs if r['_run_id']==run_id and r['analyte_type'].upper()=='DNA'}
+    if not expected:raise ValueError('No DNA libraries in original laboratory sources for run '+run_id)
+    selected=dict(x.split('=',1) for x in selections);candidates={sid:[] for sid in expected}
+    for p in (Path(cfg['project_root'])/'qc/analyses').glob('*/metrics.json'):
+        entry=read(p)
+        if entry.get('status')!='COMPLETE':continue
+        for s in entry['samples']:
+            if s['sample_id'] in expected and s['acquisition_run_id']==run_id:
+                candidates[s['sample_id']].append((entry['analysis_id'],s))
+    samples=[];missing=[]
+    for sid,options in candidates.items():
+        if sid in selected:options=[o for o in options if o[0]==selected[sid]]
+        if len(options)>1:raise ValueError('Multiple QC attempts for '+sid+': '+', '.join(o[0] for o in options)+'; use --select SAMPLE=ANALYSIS')
+        if not options:missing.append(sid);continue
+        row=dict(options[0][1]);row['run_id']=run_id;row['reuse']=reuse(row);samples.append(row)
+    if not samples:raise ValueError('No retained per-case QC for '+run_id)
+    if missing:print('WARNING: partial run; missing libraries: '+', '.join(missing),file=sys.stderr)
+    profile=unique(site['lab_qc']['reference_profiles'],'reference profile')
+    result=dict(scope='run',samples=samples,expected_samples={run_id:[s['sample_id'] for s in samples]},
+        original_expected_samples={run_id:sorted(expected)},missing_samples=missing,original_laboratory_sources=sources,
+        run_notes={run_id:('PARTIAL RUN: missing libraries '+', '.join(missing)) if missing else 'All original laboratory DNA libraries represented.'},
+        reference=profile['reference'],fai=profile['fai'],logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
+    phases={r['phase'] for r in expected.values()}
+    if len(phases)!=1:raise ValueError('Run has ambiguous laboratory phase')
+    result['phase']=next(iter(phases))
+    folder=Path(cfg['project_root'])/'qc/runs'/run_id;folder.mkdir(parents=True,exist_ok=True)
+    save(folder/'manifest.json',result);return dict(manifest=str(folder/'manifest.json'),run_directory=str(folder))
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain-case','aggregate','deliver-aggregate'])
+    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[])
+    a=p.parse_args();cfg=read(a.config)
+    if a.action=='aggregate':result=aggregate(a.run_id,cfg,a.select)
+    elif a.action=='deliver-aggregate':result=deliver_aggregate(a.run_id,cfg)
+    else:result=(case_input if a.action=='case-input' else retain_case)(a.run_dir,cfg)
+    print(json.dumps(result,indent=2))
+
+if __name__=='__main__':main()

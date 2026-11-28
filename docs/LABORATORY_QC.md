@@ -214,3 +214,5 @@ behavior remain. Fir QC submissions receive the shared site environment rather
 than inheriting the last case's configuration. All expected libraries must be
 bound and BAM-ready; no polling, caller completion or partial report is added.
 The sample-independent [Fir guide](FIR_EXECUTION.md) owns operator commands.
+
+Owner direction November28: newly managed Fir cases collect QC per case and retain all small metrics before early cleanup. Run-level reports use the explicit post-hoc command; existing event-driven packages remain unchanged. See [Fir data management](FIR_DATA_MANAGEMENT.md).

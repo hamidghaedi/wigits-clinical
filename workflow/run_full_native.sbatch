@@ -9,6 +9,10 @@ RUN_ID="${2:?run ID required}"
 shift 2
 RUN_DIR="$(dirname "$PACKAGE")"
 
+if [[ -f "$PACKAGE/data_management.json" ]]; then
+    exec bash "$PACKAGE/workflow/run_managed_native.sh" "$PACKAGE" "$RUN_ID" "$@"
+fi
+
 # Original FASTQs are already staged. Keep one native row per lane and size
 # the libraries from the existing inputs; no BAM recovery or recovery receipts.
 mkdir -p "$RUN_DIR/state"

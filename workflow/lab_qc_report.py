@@ -135,10 +135,10 @@ def prepare(args):
     style=json.loads((Path(__file__).resolve().parent/'assets/lab_multiqc_style.json').read_text())
     metadata=manifest.get('run_metadata',{}).get(args.run,{})
     header=[{'Project':metadata.get('project_id','')},{'Pipeline Version':args.release_tag},
-            {'Batch ID':metadata.get('batch_id','')},{'Run ID':args.run},
+            {'Batch ID':metadata.get('batch_id','')},{('Analysis ID' if manifest.get('scope')=='case' else 'Run ID'):args.run},
             {'Tissue Type':metadata.get('tissue_type','')},{'Flowcell ID':metadata.get('flowcell_id','')},
             {'Run Date':metadata.get('run_date','')},{'Report Date':metadata.get('report_date','')}]
-    config=dict(title=style['title'], subtitle='Batch: '+metadata.get('batch_id','')+' | Run ID: '+args.run,
+    config=dict(title=style['title'], subtitle=('Case laboratory QC: ' if manifest.get('scope')=='case' else 'Batch: '+metadata.get('batch_id','')+' | Run ID: ')+args.run,
         report_comment=description, custom_logo='logo.jpg', custom_logo_width=style['logo_width'],
         custom_logo_title=style['custom_logo_title'],show_analysis_paths=False,show_analysis_time=False,
         custom_css_files=['report.css'],

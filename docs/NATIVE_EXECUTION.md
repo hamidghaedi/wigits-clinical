@@ -111,3 +111,5 @@ with the same original run and pinned workflow. Export-only writes
 No native or CH task is in either recovery graph. See the
 [phase interface](neoantigen_interface.md#5-phasing--sage-phase-sets--germline).
 Do not point an active attempt to new source or overwrite its exports.
+
+For explicitly selected Fir storage-managed packages, see [Fir data management](FIR_DATA_MANAGEMENT.md). Historical packages retain their original route.

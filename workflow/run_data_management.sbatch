@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=6G
+#SBATCH --time=1-00:00:00
+set -euo pipefail
+here="${WIGITS_WORKFLOW_DIR:?Bind the released workflow directory}"
+py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
+if [[ "${1:-}" == --aggregate ]]; then
+  shift; config="${1:?policy JSON}";run="${2:?run ID}";shift 2
+  result="$($py "$here/case_laboratory_qc.py" aggregate --config "$config" --run-id "$run" "$@")"
+  input="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["manifest"])')"
+  out="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["run_directory"])')"
+  export WIGITS_MANAGED_QC=1
+  bash "$here/run_laboratory_qc.sbatch" "$input" "$out"
+  "$py" "$here/case_laboratory_qc.py" deliver-aggregate --config "$config" --run-id "$run"
+elif [[ "${1:-}" == --stage ]]; then
+  shift;run="${1:?run directory}";config="${2:?policy JSON}"
+  "$py" "$here/fir_data_management.py" stage --run-dir "$run" --config "$config" --apply
+  account="$($py -c 'import json,sys;print(json.load(open(sys.argv[1]))["account"])' "$config")"
+  job="$(sbatch --parsable --account="$account" --export=ALL \
+    --output="$run/logs/return-%j.out" --error="$run/logs/return-%j.err" \
+    "$here/run_data_management.sbatch" "$run" "$config")"
+  printf '%s\n' "${job%%;*}" > "$run/state/data_management/return_job.txt"
+else
+  run="${1:?run directory}";config="${2:?policy JSON}"
+  "$py" "$here/fir_data_management.py" transfer --run-dir "$run" --config "$config" --apply
+fi
