@@ -171,14 +171,12 @@ class Globus:
             if result['status']!='ACTIVE':raise ValueError('Transfer failed; copies retained: '+task)
             time.sleep(30)
     def mkdir(self,endpoint,path):
-        # CLI mkdir is not recursive. Only materialise bounded configured paths.
-        p=Path(path);anc=[]
-        while str(p) not in ('/','.'):
-            anc.append(p);p=p.parent
-        for p in reversed(anc):
-            reply=self.call('stat',endpoint+':'+str(p))
-            if reply.get('code')=='NotFound':self.call('mkdir',endpoint+':'+str(p))
-            elif reply.get('type')!='dir':raise ValueError('Transfer destination component is not a directory: '+str(p))
+        # Only examine missing parents; do not probe unrelated filesystem roots.
+        p=Path(path);reply=self.call('stat',endpoint+':'+str(p))
+        if reply.get('code')=='NotFound':
+            if p.parent==p:raise ValueError('Missing transfer root: '+str(p))
+            self.mkdir(endpoint,str(p.parent));self.call('mkdir',endpoint+':'+str(p))
+        elif reply.get('type')!='dir':raise ValueError('Transfer destination component is not a directory: '+str(p))
 
 
 def transfer_plan(run,cfg):
