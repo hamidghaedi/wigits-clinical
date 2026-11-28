@@ -14,10 +14,16 @@ python3 "$HERE/optional_extensions.py" plan --config "$CONFIG" --out "$RUN_DIR/s
 # Nextflow and Apptainer must already be loaded by the caller. A site config is
 # explicit for standalone execution, and inherited from the native launcher.
 site_config="${WIGITS_EXTENSIONS_SITE_CONFIG:-$HERE/conf/frontenac.config}"
+monitor_args=()
+if [[ -n "${WIGITS_MONITORING_CONFIG:-}" ]]; then
+    source "$HERE/seqera_monitoring.sh"
+    wigits_seqera_credentials
+    monitor_args=(-c "$WIGITS_MONITORING_CONFIG" -with-tower -name "mohcc_optional_$(date -u +%Y%m%d_%H%M%S)_${RANDOM}")
+fi
 status=0
 NXF_SYNTAX_PARSER=v1 nextflow run "$HERE/optional_extensions.nf" -entry "${WIGITS_EXTENSIONS_ENTRY:-OPTIONAL_EXTENSIONS}" \
   -c "$site_config" -c "$HERE/conf/optional_extensions.config" --plan "$RUN_DIR/state/plan.json" --outdir "$RUN_DIR/results" \
-  -work-dir "$RUN_DIR/work" -with-trace "$RUN_DIR/logs/trace.tsv" -resume "$@" || status=$?
+  -work-dir "$RUN_DIR/work" -with-trace "$RUN_DIR/logs/trace.tsv" -resume "${monitor_args[@]}" "$@" || status=$?
 # Export-only is an entry result, not a claim that prediction is completed.
 if [[ "${WIGITS_EXTENSIONS_ENTRY:-}" == PREPARE_EXISTING_NEO ]]; then
     python3 - "$RUN_DIR" <<'PY_ENTRY' || status=1

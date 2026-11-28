@@ -2,9 +2,13 @@
 # Owner-operated submission of a prepared original-FASTQ native case.
 set -euo pipefail
 manifest= config= controller_time= dependency= blood_ch=false resume=false
+controller=slurm monitor=false
+MONITOR_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 entry=native original_run= recovery_workflow= existing_predictions= existing_export=
 while (($#)); do
     case "$1" in
+        --monitor) monitor=true; shift ;;
+        --controller) controller="${2:?slurm or login required}"; shift 2 ;;
         --manifest) manifest="${2:?CSV required}"; shift 2 ;;
         --config) config="${2:?site.env required}"; shift 2 ;;
         --entry) entry="${2:?native, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
@@ -17,7 +21,7 @@ while (($#)); do
         --blood-ch) blood_ch=true; shift ;;
         --resume) resume=true; shift ;;
         -h|--help)
-            echo 'Usage: run_native_fir.sh --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume]'
+            echo 'Usage: run_native_fir.sh --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
             echo 'Or: run_native_fir.sh --entry neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
             exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -46,7 +50,22 @@ case "$entry" in
         fi ;;
     *) echo "Unknown entry: $entry" >&2; exit 2 ;;
 esac
+case "$controller" in slurm|login) ;; *) echo 'Controller must be slurm or login' >&2; exit 2 ;; esac
+if [[ "$controller" == login ]]; then
+    [[ "$entry" == native && -z "${dependency:-${SBATCH_DEPENDENCY:-}}" && -z "${SLURM_JOB_ID:-}" ]] || {
+        echo 'Login controller requires a native entry outside Slurm, without a dependency' >&2; exit 2;
+    }
+fi
 source "$config"
+if $monitor; then
+    [[ -f "$MONITOR_SOURCE/seqera_monitoring.sh" ]] || MONITOR_SOURCE="$WIGITS_WORKFLOW_DIR"
+    source "$MONITOR_SOURCE/seqera_monitoring.sh"
+    wigits_seqera_credentials
+    export WIGITS_MONITORING_CONFIG="$MONITOR_SOURCE/conf/seqera.config"
+    if [[ "${WIGITS_SITE_CONFIG:-}" == */narval.config && "$controller" != login ]]; then
+        echo 'Narval monitoring requires --controller login because compute nodes cannot reach Seqera' >&2; exit 2
+    fi
+fi
 # CLI overrides the prepared site value; old packages use the measured default.
 if [[ "$entry" == native ]]; then
     controller_time="${controller_time:-${WIGITS_CONTROLLER_TIME:-4-00:00:00}}"
@@ -85,6 +104,9 @@ fi
 run_dir="$RUN_ROOT/${WIGITS_RUN_ID:?Set WIGITS_RUN_ID in the supplied configuration}"
 package="$run_dir/package"
 mkdir -p "$package" "$run_dir/logs" "$run_dir/state"
+# This also prevents a second scheduler head while a login controller is active.
+exec 9>"$run_dir/state/controller.lock"
+flock -n 9 || { echo 'A launcher/login controller already holds this run' >&2; exit 2; }
 
 # Resume reuses the same manifest, release and selected options.
 copy_once() {
@@ -127,6 +149,22 @@ fi
 native_args=()
 if [[ -n "${WIGITS_NATIVE_EXTRA_CONFIG:-}" ]]; then
     native_args=(-c "$WIGITS_NATIVE_EXTRA_CONFIG")
+fi
+if $monitor; then
+    native_args+=(-c "$WIGITS_MONITORING_CONFIG" -with-tower -name "mohcc_$(date -u +%Y%m%d_%H%M%S)_${RANDOM}")
+fi
+if [[ "$controller" == login ]]; then
+    # Foreground controller: keep this shell in tmux; scientific tasks use Slurm.
+    printf '%s\n' "$(hostname):$$" > "$run_dir/state/controller_login.txt"
+    export WIGITS_SITE_ENV="$package/site.env"
+    log="$run_dir/logs/login-head-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    cd "$run_dir"
+    echo "Login controller: $(hostname):$$; tasks remain on Slurm"
+    echo "Log: $log.out"
+    status=0
+    bash "$WIGITS_WORKFLOW_DIR/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}" > >(tee "$log.out") 2> >(tee "$log.err" >&2) || status=$?
+    printf '%s\n' "$status" > "$run_dir/state/controller_login_exit.txt"
+    exit "$status"
 fi
 job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${dependency_args[@]}" \
     --job-name="$WIGITS_RUN_ID" --chdir="$run_dir" \
