@@ -29,6 +29,17 @@ class RnaQcTests(unittest.TestCase):
             self.assertEqual(rna.star_counts(path),dict(star_input_pairs=100,star_unique_pct=90,star_multimapped_pct=5))
             self.assertIsNone(rna.star_counts(Path(tmp)/'missing')['star_input_pairs'])
 
+    def test_historical_raw_reference_rejects_lane_count_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);index=root/'index.json';log=root/'Log.final.out'
+            log.write_text('Number of input reads | 400\n')
+            dm.save(index,{'RUN':{'RNA':dict(raw_read_pairs=100,files={})}})
+            cfg=dict(rna_qc=dict(raw_reference_index=str(index)))
+            self.assertIsNone(rna.raw_reference(cfg,'RUN','RNA',str(log)))
+            dm.save(index,{'RUN':{'RNA':dict(raw_read_pairs=400,files={'raw.json':'/original.json'})}})
+            self.assertEqual(rna.raw_reference(cfg,'RUN','RNA',str(log))['files'],{'raw.json':'/original.json'})
+            self.assertIsNone(rna.raw_reference(cfg,'DIFFERENT_RUN','RNA',str(log)))
+
     def test_resource_overrides_keep_qc_annotation_explicit(self):
         cfg=dict(project_root='/project/mohcc',rna_qc=dict(annotation_bed='/qc/explicit.bed'))
         self.assertEqual(rna.resources(cfg)['annotation_bed'],'/qc/explicit.bed')

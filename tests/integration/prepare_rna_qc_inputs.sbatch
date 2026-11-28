@@ -6,6 +6,7 @@
 set -eo pipefail
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load apptainer/1.3.5
+export APPTAINER_BINDPATH=/global/project,/global/scratch
 set -u
 bam="${1:?source indexed RNA BAM}";region="${2:?small genomic region}";out="${3:?separate scratch fixture directory}";images="${4:?existing container directory}"
 mkdir -p "$out"
