@@ -2,6 +2,8 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import os
+from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workflow'))
@@ -40,11 +42,41 @@ class RnaQcTests(unittest.TestCase):
             self.assertEqual(rna.raw_reference(cfg,'RUN','RNA',str(log))['files'],{'raw.json':'/original.json'})
             self.assertIsNone(rna.raw_reference(cfg,'DIFFERENT_RUN','RNA',str(log)))
 
-    def test_resource_overrides_keep_qc_annotation_explicit(self):
-        cfg=dict(project_root='/project/mohcc',rna_qc=dict(annotation_bed='/qc/explicit.bed'))
-        self.assertEqual(rna.resources(cfg)['annotation_bed'],'/qc/explicit.bed')
-        self.assertIn('v44',rna.resources(cfg)['annotation_label'])
-        self.assertTrue(rna.resources(cfg)['containers']['rseqc_image'].endswith('rseqc-5.0.3.sif'))
+    def test_minimum_uses_existing_images_without_legacy_qc_suite(self):
+        cfg=dict(project_root='/project/mohcc')
+        self.assertEqual(set(rna.resources(cfg)['containers']),{'fastp_image','multiqc_image'})
+        self.assertIn('MOHCCN',rna.resources(cfg)['criteria_id'])
+
+    def test_isofox_enrichment_is_not_mislabelled_as_ribosomal_or_coding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'summary.tsv'
+            path.write_text('TotalFragments\tEnrichedGenePercent\tSplicedFragmentPerc\tFragLength50th\n100\t0.5\t0.8\t175\n')
+            result=rna.isofox_summary(path)
+            self.assertEqual(result['native_fragment_median'],175)
+            self.assertIsNone(result['rrna_fraction_pct']);self.assertIsNone(result['coding_fraction_pct'])
+
+    def test_report_uses_only_minimum_and_native_panels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);metrics=root/'metrics';metrics.mkdir()
+            sid='KQ0001-RNA'
+            dm.save(metrics/(sid+'_L001.fastp.json'),dict(summary=dict(before_filtering=dict(total_reads=160000000,total_bases=24000000000,q30_bases=19200000000))))
+            (metrics/'old.read_distribution.txt').write_text('not part of minimum')
+            (metrics/'old_fastqc').mkdir()
+            (root/'logo').write_text('test');(root/'css').write_text('test')
+            manifest=root/'input.json'
+            dm.save(manifest,dict(criteria_id='MOHCCN',scope='case',samples=[dict(run_id='CASE',sample_id=sid)],expected_samples={'CASE':[sid]}))
+            previous=Path.cwd()
+            try:
+                os.chdir(root)
+                rna.prepare(SimpleNamespace(manifest=str(manifest),run='CASE',metrics=str(metrics),logo=str(root/'logo'),css=str(root/'css'),commit='test'))
+                result=dm.read(root/'provenance/summary.json')[sid]
+                self.assertEqual(result['raw_read_pairs'],80000000)
+                self.assertEqual(result['raw_q30_pct'],80)
+                config=dm.read(root/'multiqc_config.json')
+                self.assertEqual(config['module_order'],[{'fastp':{'generalstats':False}},{'star':{'generalstats':False}},{'picard':{'generalstats':False}},'custom_content'])
+                self.assertFalse((root/'qc/old.read_distribution.txt').exists())
+                self.assertFalse((root/'qc/old_fastqc').exists())
+            finally:os.chdir(previous)
 
     def test_cleanup_requires_retained_rna_metrics_when_enabled(self):
         with tempfile.TemporaryDirectory() as tmp:

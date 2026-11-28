@@ -1,62 +1,68 @@
-# RNA laboratory QC and Phase1 parity
+# MOHCCN minimum RNA laboratory QC
 
-Actual Phase1 references inspected: acquisition runs240906_A01939_0021_BHG7LLDSXC
-and260302_A01939_0082_BHW2HFDSXF, their saved MultiQC JSON/HTML/YAML/data ZIPs.
-Both contain FastQC-compatible Falco, fastp, samtools flagstat, STAR, RSeQC
-read_distribution.py and infer_experiment.py. There is no gene-body coverage,
-rRNA contamination or RNA-SeQC module in those actual reports; do not claim
-those measurements from this baseline. The old version header was static;
-new metric producers retain their actual versions rather than copying it.
+The default is the minimum required assessment, rather than recreation of the
+Phase 1 software suite. Owner clarification: 28 November 2026.
 
-New LAB_RNA_QC adds precisely that baseline alongside existing native RNA
-duplicate-marking QC. It reuses native STAR logs and Picard metrics, runs
-flagstat/RSeQC on the existing RNA BAM, and runs QC-only fastp plus Falco on
-every declared raw RNA lane pair before raw retirement. It does not trim,
-realign, quantify expression, call fusions or replace ISOFOX. No new scientific
-pass threshold or sign-out is introduced. Raw reads and paired fragments are
-separate columns; fastp Q30 is base-weighted. STAR input reads for this paired
-route are labelled pairs. Original sequencer PF/occupancy cannot be recovered
-from these software metrics.
+| Assessment | Source and treatment |
+|---|---|
+| RNA read pairs | Gold Cohort Standards Policy v1.3, June 2025, Tier A: minimum 80 million pairs. Sum all original FASTQ lanes before filtering. |
+| Base quality | WGTS Guideline v1.1, June 2025, Table 1 full-depth sequencing, MOH-Q column: >75% of bases over Q30 at 2x150 bp. Use base-weighted before-filtering counts. |
+| Mapping and duplication | Reuse native STAR logs and RNA Picard duplicate-marking metrics; no additional BAM scan. |
+| rRNA, coding fraction and mean insert size | MOH-Q has no fixed RNA thresholds. Its suggested values are <10% rRNA, >25–30% coding and >150 bp mean insert size. Unmeasured quantities remain unavailable; they are not new execution gates. |
 
-RSeQC reuses the actual Phase1 GRCh38 GENCODEv44 comprehensive BED12 and pinned
-5.0.3 image. That is a QC feature annotation, explicitly labelled, not a change
-to the native Hartwig STAR/ISOFOX reference/GENCODEv38 analysis. Both are GRCh38
-primary coordinates; no old genome index or annotation is silently substituted
-into scientific alignment. Resources are configured per worker beneath project
-resources/qc and resources/containers. Reference/model payloads never go in releases.
+The policy defines the 80M unit explicitly as **pairs**, although the guideline
+also uses reads/clusters. The policy minimum and the guideline suggestion to
+try for 100M are not interchangeable. The <20% historical rRNA value in Table 1
+belongs to PR2C, not MOH-Q. WGS duplication/insert thresholds are not imposed on RNA.
+Instrument PF/yield/occupancy require supplied instrument/demultiplexing results;
+software read survival is not instrument PF. This is technical assessment,
+not clinical sign-out or a claim that RNA is biologically robust.
 
-Case output: analysis/.../stages/rna_qc/results/<case>/; retained cache:
-project/qc/rna_analyses/<analysis_id>/{metrics.json,report/}. The report and all
-producer files, native STAR and duplicate-marking metrics are retained. The
-case manifest identifies the RNA library and its own acquisition run. The cache
-is distinct from DNA QC; RNA libraries are never put into the DNA summary table.
+## Minimal implementation
 
-The same run_level_multiqc_report.sh ORIGINAL_RUN_ID automatically selects RNA
-when the original laboratory manifest describes an RNA sequencing run. It
-aggregates only retained metrics, reports missing libraries as PARTIAL and
-requires --select SAMPLE=ANALYSIS for multiple attempts. It never silently
-chooses the latest attempt. Run report layout, network logo/styles/header and
-native QC plots follow Phase1, with explicit raw-unavailable notes for historical
-inputs retired before QC was retained. Missing raw Q30 is not zero and is not
-inferred from recalibrated BAM quality. Missing native logs are disclosed for
-historical recovery; no alignment is started merely to recover a log.
+`LAB_RNA_QC` reuses the existing QC-only fastp process for raw counts and Q30,
+then renders a report from those small products and native STAR/Picard outputs.
+It adds no Falco, RSeQC, flagstat, annotation BED, reference download or new BAM
+metric pass. fastp does not write processed FASTQs or alter scientific inputs.
+Previously retained matching raw QC can be reused without scanning FASTQs again.
+Its before-filtering values retain their original meaning.
 
-Future managed runs call RNA QC after RNA BAM preparation, before early raw
-cleanup and before downstream callers. Existing-case storage/QC entries call
-it before BAM staging. With require_rna_qc=true, direct raw retirement and
-BAM/bulk cleanup also require the retained RNA receipt. Native DNA and CH/neo
-completion alone cannot release the RNA inputs under this policy. New worker
-policy/profile deployment and actual execution receipts are recorded separately.
-Running native jobs and their frozen source/configuration remain unchanged.
+If present, native ISOFOX `FragLength50th` is labelled fragment **median**, not
+mean insert size. `EnrichedGenePercent` is not rRNA contamination;
+`TotalFragments` is genic-only, and spliced fraction is not whole-library coding
+fraction. None is substituted for the advisory quantities above.
 
-Resource requests are stage-specific: fastp4CPU/6GiB, Falco2CPU/6GiB (two mates
-processed concurrently), samtools4CPU/6GiB, RSeQC1CPU/16GiB, rendering1CPU/6GiB.
-RSeQC uses its single-thread implementation rather than requesting64 cores;
-walltime scales with the task BAM size, raw QC with its lane FASTQ size. These
-initial allowances are not a full-size runtime guarantee. All metric-producing
-work runs as Slurm tasks. Reused logs and small metrics copy locally only.
+Future managed execution retains the minimum raw metrics after RNA BAM
+preparation, before early input retirement. Existing-case storage/QC entries
+use the same stage before BAM staging. A policy with `require_rna_qc=true`
+requires the retained RNA receipt before deleting raw inputs or bulk BAM work.
+Existing running native packages are unchanged. Historical missing raw QC is
+explicitly unavailable, never zero and never reconstructed from processed BAM
+qualities. A historical reference is reused only for the same acquisition/run
+and library with exactly the current all-lane STAR input-pair count.
 
-Sources: https://rseqc.sourceforge.net/ and https://github.com/smithlabcode/falco .
-The pinned Phase1 worker commands are coordinator scripts/workers/rseqc_worker.sh
-and falco_worker.sh. Core RNA calling/quantification output definitions remain
-native; QC representation and custody are separate from scientific review.
+## Outputs and run aggregation
+
+Case execution: `analysis/.../stages/rna_qc/`; persistent small products:
+`<project>/qc/rna_analyses/<analysis_id>/{metrics.json,report/}`. Library identity
+and acquisition run come from the generated case manifest backed by original
+laboratory records. RNA and DNA acquisition runs remain distinct.
+
+The existing reusable entry `run_level_multiqc_report.sh ORIGINAL_RUN_ID`
+selects RNA for an RNA-only original manifest and aggregates retained metrics.
+It reports missing members as PARTIAL and requires `--select SAMPLE=ANALYSIS`
+for multiple attempts. Mixed runs require `--assay dna` or `--assay rna`.
+No BAM or FASTQ scan is needed for that aggregation. Branding, metadata and
+one-library-per-summary-row follow the existing MOHCCN presentation, without
+requiring old software panels. Canonical delivery remains
+`MOHCCN/<phase>/qc_reports/<original_sequencing_run_id>/`.
+
+fastp requests 4 CPUs/6 GiB with lane-size walltime; rendering requests 1 CPU/6 GiB.
+Metric-producing work runs under Slurm. Small retained-file copies are local.
+New worker deployment and actual full-size execution are separate from source
+publication. No active scientific workflow is changed by publishing this entry.
+
+Primary evidence: coordinator `docs/standards/mohccn/` PDFs named
+`mohccn-gold-cohort-standards-policy-v1.3-june-2025.pdf` and
+`mohccn-wgts-guideline-v1.1-june-2025.pdf`. Native ISOFOX semantics:
+https://github.com/hartwigmedical/hmftools/blob/master/isofox/README.md .

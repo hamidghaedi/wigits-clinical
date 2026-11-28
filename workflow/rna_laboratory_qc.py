@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase1 RNA laboratory metrics, retained before raw/BAM retirement."""
+"""MOHCCN minimum RNA metrics, retained before raw/BAM retirement."""
 import argparse
 import csv
 from datetime import datetime
@@ -19,10 +19,8 @@ import prepare_native_manifest as intake
 
 def resources(cfg):
     root=Path(cfg['project_root'])/'resources'
-    result=dict(annotation_bed=str(root/'qc/hg38_GENCODE_V44_Comprehensive.bed'),
-        annotation_label='GRCh38 GENCODE v44 BED12, same RSeQC model as Phase1',
+    result=dict(criteria_id='MOHCCN Gold Cohort v1.3 / WGTS guideline v1.1, June2025',
         containers={k:str(root/'containers'/v) for k,v in dict(fastp_image='fastp-1.0.1--heae3180_0.sif',
-            falco_image='falco.sif',rseqc_image='rseqc-5.0.3.sif',samtools_image='samtools-1.22.1--h96c455f_0.sif',
             multiqc_image='multiqc-1.32--pyhdfd78af_0.sif').items()})
     result.update(cfg.get('rna_qc',{}));return result
 
@@ -69,6 +67,8 @@ def case_input(run,cfg,historical=False):
     if reused:
         saved.update(reused['files']);missing=False
         notes.append('Original Phase1 raw QC reused: same RNA acquisition/library and exact raw-pair count as the current all-lane STAR input. Main table uses before-filtering values; native plots retain the original processing semantics. No FASTQ reconstruction.')
+    isofox=list((run/'results'/m['case_id']/'isofox').glob('*.isf.summary.tsv'))
+    if len(isofox)==1:saved[sid+'.isf.summary.tsv']=str(isofox[0])
     note=state(run)/'rna_source_notes.json';save(note,dict(notes=notes))
     saved[sid+'.source_notes.json']=str(note)
     site=read(cfg['site_config']);row=dict(run_id=m['case_id'],sample_id=sid,acquisition_run_id=acquisition,
@@ -102,7 +102,7 @@ def retain(run,cfg):
     for s in data['samples']:
         row=dict(s);row['metrics_directory']=str(root/'report/qc');samples.append(row)
     result=dict(status='COMPLETE',assay='rna',analysis_id=m['analysis_id'],samples=samples,
-        annotation_bed=data['annotation_bed'],annotation_label=data['annotation_label'],phase=data['phase'])
+        criteria_id=data['criteria_id'],phase=data['phase'],run_directory=str(run))
     save(root/'metrics.json',result);save(state(run)/'rna_qc_retained.json',dict(status='COMPLETE',metrics=str(root/'metrics.json')))
     stage(data,unique((root/'report').glob('*.multiqc_report.html'),'RNA report'),cfg,m['analysis_id'])
     return result
@@ -155,23 +155,37 @@ def star_counts(path):
         star_unique_pct='Uniquely mapped reads %',star_multimapped_pct='% of reads mapped to multiple loci').items()}
 
 
+def isofox_summary(path):
+    result=dict(native_fragment_median=None,rrna_fraction_pct=None,coding_fraction_pct=None)
+    if path.is_file():
+        with path.open() as stream:row=next(csv.DictReader(stream,delimiter='\t'))
+        if row.get('FragLength50th'):result['native_fragment_median']=float(row['FragLength50th'])
+    # TotalFragments is genic-only; EnrichedGenePercent is not rRNA.
+    return result
+
+
 def prepare(args):
     m=read(args.manifest);samples=[s for s in m['samples'] if s['run_id']==args.run]
     if sorted(s['sample_id'] for s in samples)!=sorted(m['expected_samples'][args.run]):raise ValueError('RNA report membership differs')
-    root=Path(args.metrics);dest=Path('qc');shutil.copytree(root,dest)
+    root=Path(args.metrics);dest=Path('qc');dest.mkdir()
+    for path in root.iterdir():
+        if path.is_file() and path.name.endswith(('.fastp.json','.fastp.html','.Log.final.out','.md.metrics','.isf.summary.tsv','.version.txt','.source_notes.json')):
+            shutil.copy2(path,dest/path.name)
     shutil.copy2(args.logo,'logo.jpg');shutil.copy2(args.css,'report.css');data={};notes=[]
     for s in samples:
         sid=s['sample_id'];raw=list(dest.glob(sid+'_*.fastp.json'))
         if not raw and not s.get('raw_qc_unavailable'):raise ValueError('Required raw RNA QC is missing: '+sid)
         if s.get('raw_qc_unavailable'):notes.append(sid+': '+s['raw_qc_unavailable'])
         notes.extend(sid+': '+note for note in s.get('source_notes',[]))
-        row=raw_counts(raw);row.update(star_counts(dest/(sid+'.Log.final.out')));data[sid]=row
+        row=raw_counts(raw);row.update(star_counts(dest/(sid+'.Log.final.out')))
+        row.update(isofox_summary(dest/(sid+'.isf.summary.tsv')));data[sid]=row
     if m.get('missing_samples'):notes.append('PARTIAL RUN: missing RNA libraries '+', '.join(m['missing_samples']))
-    notes.append(m['annotation_label']+'. Counts remain original producer definitions; no new pass threshold.')
+    notes.append(m['criteria_id']+". Tier A: at least 80 million read pairs; sequencing guideline: >75% bases at Q30 for 2x150 bp. Queen's rRNA/coding/mean-insert values are guidance without fixed RNA cutoffs. Native fragment median is not a mean; unavailable rRNA/coding fractions are not inferred from ISOFOX enriched/genic counts.")
     headers={k:dict(title=title,format='{:,.2f}',**extra) for k,title,extra in [
         ('raw_reads','Raw reads',{}),('raw_read_pairs','Raw read pairs',{}),('raw_gb','Raw Gb',{}),
         ('raw_q30_pct','Raw Q30',dict(suffix='%',max=100)),('star_input_pairs','STAR input pairs',{}),
-        ('star_unique_pct','STAR uniquely mapped',dict(suffix='%',max=100)),('star_multimapped_pct','STAR multimapped',dict(suffix='%',max=100))]}
+        ('star_unique_pct','STAR uniquely mapped',dict(suffix='%',max=100)),('star_multimapped_pct','STAR multimapped',dict(suffix='%',max=100)),
+        ('native_fragment_median','Native fragment median',dict(suffix=' bp')),('rrna_fraction_pct','rRNA fraction',dict(suffix='%')),('coding_fraction_pct','Coding fraction',dict(suffix='%'))]}
     info=m.get('run_metadata',{}).get(args.run,{})
     header=[{'Project':info.get('project_id','')},{'Pipeline Version':'native-intake/v1.5.0'},
         {('Case ID' if m['scope']=='case' else 'Run ID'):args.run}]
@@ -181,7 +195,7 @@ def prepare(args):
         custom_logo='logo.jpg',custom_logo_width=50,custom_logo_title='Marathon of Hope Cancer Centres Network',
         custom_css_files=['report.css'],show_analysis_paths=False,show_analysis_time=False,
         report_comment=' '.join(notes),report_header_info=header,
-        module_order=[{name:dict(generalstats=False)} for name in ('fastqc','fastp','samtools','star','rseqc','picard')]+['custom_content'],
+        module_order=[{name:dict(generalstats=False)} for name in ('fastp','star','picard')]+['custom_content'],
         custom_data=dict(rna_summary=dict(section_name='RNA library summary',plot_type='generalstats',pconfig=dict(id='rna_summary'),headers=headers,data=data)))
     save('multiqc_config.json',config);save('provenance/summary.json',data);save('provenance/input_manifest.json',m)
     save('provenance/release.json',dict(commit=args.commit))
