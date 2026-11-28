@@ -130,7 +130,7 @@ class StorageTests(unittest.TestCase):
     def test_existing_native_bootstrap_copies_qc_without_rewriting_results(self):
         dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
         d=self.run/'work/rna';d.mkdir(parents=True)
-        for name in ('KQ0001-RNA.Log.final.out','KQ0001-RNA.metrics'):(d/name).write_text('measured')
+        for name in ('Log.final.out','KQ0001-RNA.metrics'):(d/name).write_text('measured')
         before={str(p):p.read_bytes() for p in (self.run/'results').rglob('*') if p.is_file()}
         managed.existing_input(self.run,self.cfg)
         self.assertEqual(before,{str(p):p.read_bytes() for p in (self.run/'results').rglob('*') if p.is_file()})
@@ -188,6 +188,18 @@ class StorageTests(unittest.TestCase):
         dm.save(self.root/'project/file_manifests/A2/case_manifest.json',dict(self.m,run_directory=str(other)))
         with self.assertRaisesRegex(ValueError,'Expected one analysis'):dm.resolve_case('KQ0001',self.cfg)
 
+    def test_historical_bam_qc_discloses_retired_fastqs_without_faking_raw_metrics(self):
+        dm.save(dm.state(self.run)/'rna_qc.json',{})
+        site=self.root/'site.json'
+        dm.save(site,dict(lab_qc=dict(reference_profiles=[dict(reference='/ref.fa',fai='/ref.fa.fai')],logo='/logo',css='/css')))
+        cfg=dict(self.cfg,site_config=str(site))
+        for f in self.files:Path(f['destination']).unlink()
+        with self.assertRaises(FileNotFoundError):qc.case_input(self.run,cfg)
+        data=qc.case_input(self.run,cfg,allow_missing_fastq=True)
+        self.assertEqual(len(data['samples']),2)
+        self.assertTrue(all(not s['fastqs'] and s['raw_qc_unavailable'] for s in data['samples']))
+        self.assertEqual(data['expected_samples'],{'KQ0001':['KQ0001-DNA','KQ0001-gDNA']})
+
     def test_missing_globus_stops_before_any_transfer_or_deletion(self):
         with patch.object(dm.shutil,'which',return_value=None):
             with self.assertRaisesRegex(ValueError,'Globus CLI is unavailable'):dm.preflight(self.cfg)
@@ -238,6 +250,13 @@ class AggregationTests(unittest.TestCase):
         self.assertEqual(set(m['samples'][0]['reuse']),{'fastp','insert','coverage'})
         self.assertEqual(m['original_expected_samples']['RUN_T'],['KQ0001-DNA','KQ0002-DNA'])
         self.assertIn('PARTIAL',m['run_notes']['RUN_T'])
+
+    def test_posthoc_can_reuse_bam_metrics_with_disclosed_missing_raw(self):
+        p=self.root/'qc/analyses/A1/metrics.json';data=dm.read(p)
+        data['samples'][0].update(fastqs=[],raw_qc_unavailable='Raw QC was not retained')
+        dm.save(p,data);out=qc.aggregate('RUN_T',self.cfg);sample=dm.read(out['manifest'])['samples'][0]
+        self.assertEqual(set(sample['reuse']),{'insert','coverage'})
+        self.assertEqual(sample['raw_qc_unavailable'],'Raw QC was not retained')
 
     def test_duplicate_attempts_require_explicit_selection(self):
         self.add('A2')

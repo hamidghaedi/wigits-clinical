@@ -14,7 +14,7 @@ if [[ "$mode" != --qc-only ]]; then
 fi
 "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$policy"
 if [[ ! -f "$run/state/data_management/early_cleanup.json" ]]; then
-  "$py" "$here/case_laboratory_qc.py" case-input --run-dir "$run" --config "$policy"
+  "$py" "$here/case_laboratory_qc.py" case-input --run-dir "$run" --config "$policy" --allow-missing-fastq
   export WIGITS_SITE_ENV="$run/package/site.env"
   # The frozen old site.env may point WIGITS_WORKFLOW_DIR at its old source;
   # run_laboratory_qc captures HERE first, preserving this new QC implementation.

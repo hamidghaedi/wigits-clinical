@@ -15,6 +15,15 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
   "$py" "$here/fir_data_management.py" preflight --config "$config"
   "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$config"
   "$py" "$here/managed_native.py" existing-complete --run-dir "$run" --config "$config" "$@"
+  # Historical source FASTQs may be gone; disclose missing raw QC, never infer it.
+  # Keep BAM-derived run-assessment metrics before retiring their warm BAMs.
+  if [[ ! -f "$run/state/data_management/case_qc_retained.json" ]]; then
+    "$py" "$here/case_laboratory_qc.py" case-input --run-dir "$run" --config "$config" --allow-missing-fastq
+    export WIGITS_SITE_ENV="$run/package/site.env" WIGITS_MANAGED_QC=1
+    bash "$here/run_laboratory_qc.sbatch" "$run/state/data_management/case_qc_manifest.json" "$run/stages/lab_qc" -resume
+    "$py" "$here/case_laboratory_qc.py" retain-case --run-dir "$run" --config "$config"
+    printf '{"status":"COMPLETE"}\n' > "$run/state/data_management/case_qc_retained.json"
+  fi
   exec bash "$here/run_data_management.sbatch" --stage "$run" "$config"
 elif [[ "${1:-}" == --aggregate ]]; then
   shift; config="${1:?policy JSON}";run="${2:?run ID}";shift 2

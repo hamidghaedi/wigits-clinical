@@ -227,3 +227,31 @@ same directory. Normal/RNA BAM returns still use their own acquisition runs.
 Policies without this field retain their old destination for compatibility.
 No old directory migration is implied. The specific execution commands and case
 membership belong to the coordinator receipt, not a case-specific helper.
+
+## Required QC retained before historical BAM staging (v1.4.3)
+
+The native STAR process emits the literal Log.final.out. Existing-case discovery
+now accepts that single native STAR log within a one-case run; it does not
+require a sample prefix. MarkDuplicates still binds the laboratory RNA sample.
+
+Before an existing-case archive job can move BAMs or clear bulk work, it runs
+the same per-case lab QC and retains its metrics.json and producer files on
+project. This generates missing Parabricks WGS coverage and Picard insert
+metrics and preserves BAMTOOLS alignment/duplication, available STAR/duplication
+metrics and the case report. Run-level aggregation reuses those small products.
+It performs no alignment, caller or patient-report rerun. Failed QC prevents
+BAM/work deletion; completed coverage/insert outputs can be resumed.
+
+Historical FASTQs already retired may lack saved raw QC. Only the explicit
+historical command can allow that condition: it supplies no partial raw lane
+counts, reports raw yield/Q30 unavailable, and still computes BAM-derived QC.
+It never labels recalibrated BAM qualities as original raw Q30. New managed
+analyses retain strict all-lane fastp before cleanup. Run aggregation preserves
+the unavailability reason, without starting a FASTQ/BAM re-analysis.
+
+Coverage SD and its clearly defined SD/mean ratio (NSD) and median insert size
+are now visible alongside existing metrics when present in the source tables.
+No new acceptance cutoff is introduced. The old Phase1 report's Picard
+MarkDuplicates/GC-bias/per-cycle diagnostics are not mislabelled as BAMTOOLS or
+raw fastp results; source-specific methods remain explicit. Instrument PF,
+occupancy and undetermined reads need the sequencer/demultiplexing outputs.

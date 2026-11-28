@@ -94,7 +94,7 @@ def existing_input(run,cfg):
     if 'rna' in m['runnable_libraries']:
         sid=m['runnable_libraries']['rna']['sample_submitter_id']
         for kind,pattern in [('star','*Log.final.out'),('markduplicates','*.metrics')]:
-            matches=[p for p in (run/'work').rglob(pattern) if p.is_file() and not p.is_symlink() and sid in p.name]
+            matches=[p for p in (run/'work').rglob(pattern) if p.is_file() and not p.is_symlink() and (kind=='star' or sid in p.name)]
             if len(matches)!=1:raise ValueError('Expected one retained RNA '+kind+' file for '+sid)
             dest=saved/matches[0].name;shutil.copy2(matches[0],dest);rna[kind]=str(dest)
     save(state(run)/'rna_qc.json',{m['case_id']:rna})

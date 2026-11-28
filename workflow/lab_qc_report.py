@@ -70,7 +70,7 @@ def load_samples(manifest, run):
     for s in samples:
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', s['sample_id']):
             raise ValueError('Unsafe sample ID')
-        if not s['fastqs'] or len({x['label'] for x in s['fastqs']}) != len(s['fastqs']):
+        if (not s['fastqs'] and not s.get('raw_qc_unavailable')) or len({x['label'] for x in s['fastqs']}) != len(s['fastqs']):
             raise ValueError('Missing or duplicate lane pairs')
     return samples
 
@@ -89,18 +89,21 @@ def prepare(args):
     shutil.copy2(args.logo, 'logo.jpg'); shutil.copy2(args.css, 'report.css')
     for s in samples:
         sid = s['sample_id']; paths = [root / (sid+'_'+q['label']+'.fastp.json') for q in s['fastqs']]
-        raw = raw_summary(paths)
+        raw = (dict(total_reads=None,total_bases=None,q30_bases=None,q30_pct=None) if s.get('raw_qc_unavailable') else raw_summary(paths))
         wgs = metric_rows(root / (sid+'.wgs_metrics.txt'))[0]
         insert = metric_rows(root / (sid+'.insert_size_metrics.txt'))
         fr = next((x for x in insert if x.get('PAIR_ORIENTATION') == 'FR'), None)
         if fr is None:
             raise ValueError('No measured FR insert-size metrics: '+sid)
         dup = duplicate_summary(s['bamtools_flags'])
-        data[sid] = dict(raw_reads=raw['total_reads'], raw_gb=raw['total_bases']/1e9,
+        data[sid] = dict(raw_reads=raw['total_reads'], raw_gb=(raw['total_bases']/1e9 if raw['total_bases'] is not None else None),
                          raw_q30_pct=raw['q30_pct'], MEAN_COVERAGE=float(wgs['MEAN_COVERAGE']),
                          MEDIAN_COVERAGE=float(wgs['MEDIAN_COVERAGE']),picard_target_bases_30X=100*float(wgs['PCT_30X']),
                          bam_duplicate_pct=dup['bam_duplicate_pct'],
-                         mean_insert_size=float(fr['MEAN_INSERT_SIZE']))
+                         mean_insert_size=float(fr['MEAN_INSERT_SIZE']),
+                         median_insert_size=float(fr['MEDIAN_INSERT_SIZE']) if fr.get('MEDIAN_INSERT_SIZE') else None,
+                         SD_COVERAGE=float(wgs['SD_COVERAGE']) if wgs.get('SD_COVERAGE') else None,
+                         coverage_nsd=(float(wgs['SD_COVERAGE'])/float(wgs['MEAN_COVERAGE']) if wgs.get('SD_COVERAGE') and float(wgs['MEAN_COVERAGE'])>0 else None))
         provenance[sid] = dict(source=s, raw=raw, bamtools=dup, coverage_producer="Parabricks bammetrics", wgs_metrics=wgs, picard_insert=insert)
         for q,path in zip(s['fastqs'],paths):
             lane = raw_summary([path])
@@ -122,11 +125,16 @@ def prepare(args):
                    'FASTQ QC includes all recorded lanes without trimming or filtering. ')
     if not demux:
         description += 'Original demultiplexing/PF/undetermined-read statistics were not supplied. '
+    for s in samples:
+        if s.get('raw_qc_unavailable'):description += s['sample_id']+': '+s['raw_qc_unavailable']+' '
     description += manifest.get('run_notes', {}).get(args.run, '')
     headers = {
         'MEAN_COVERAGE':dict(title='Mean coverage',suffix='x',format='{:,.2f}',hidden=False),
         'MEDIAN_COVERAGE':dict(title='Median coverage',suffix='x',format='{:,.2f}',hidden=False),
         'picard_target_bases_30X':dict(title='Bases ≥30x',suffix='%',format='{:,.2f}',max=100,hidden=False),
+        'SD_COVERAGE':dict(title='Coverage SD',suffix='x',format='{:,.2f}'),
+        'coverage_nsd':dict(title='Coverage NSD',description='SD_COVERAGE / MEAN_COVERAGE; descriptive, no new pass threshold',format='{:,.3f}'),
+        'median_insert_size':dict(title='Median insert',suffix=' bp',format='{:,.2f}'),
         'raw_reads': dict(title='Raw reads', description='Individual mate reads, summed across all lane pairs', format='{:,.0f}'),
         'raw_gb': dict(title='Raw Gb', description='FASTQ bases before QC processing / 1e9', format='{:,.2f}'),
         'raw_q30_pct': dict(title='Q30 bases', description='100 * summed raw Q30 bases / summed raw bases', suffix='%', max=100, format='{:,.2f}'),
@@ -206,7 +214,11 @@ def finalize(args):
               'raw_reads','raw_q30_pct','bam_duplicate_pct','mean_insert_size']
     for suffix in required:
         col=next((k for k in rows[0] if k.endswith('-'+suffix)),None)
-        if col is None or any(r.get(col) in ('',None) for r in rows):
+        required_rows=rows
+        if suffix in ('raw_reads','raw_q30_pct'):
+            unavailable={s['sample_id'] for s in samples if s.get('raw_qc_unavailable')}
+            required_rows=[r for r in rows if r['Sample'] not in unavailable]
+        if required_rows and (col is None or any(r.get(col) in ('',None) for r in required_rows)):
             raise ValueError('Missing populated summary metric: '+suffix)
     release=json.loads(Path('provenance/release.json').read_text())
     images=re.findall(r'data:image/[^;]+;base64,([A-Za-z0-9+/=]+)',text)

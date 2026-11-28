@@ -28,7 +28,7 @@ def metadata(libraries):
     return result
 
 
-def case_input(run,cfg):
+def case_input(run,cfg,allow_missing_fastq=False):
     run=Path(run).resolve();m=manifest(run);site=read(cfg['site_config']);samples=[]
     root=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id'];root.mkdir(parents=True,exist_ok=True)
     for kind,lib in m['runnable_libraries'].items():
@@ -39,10 +39,14 @@ def case_input(run,cfg):
         if len(acquisitions)!=1:raise ValueError('Per-acquisition QC needs an explicit multi-run alignment binding')
         pairs={}
         for f in files:pairs.setdefault((f['lane'],f.get('chunk','001')), {})[str(f['mate'])]=f
+        missing_raw=False
         for (lane,chunk),mates in sorted(pairs.items()):
             if set(mates)!={'1','2'}:raise ValueError('Missing mate in case SSOT')
             r1,r2=(Path(mates[x]['destination']) for x in ('1','2'))
+            if allow_missing_fastq and not (r1.is_file() and r2.is_file()):
+                missing_raw=True;continue
             fq.append(dict(label=f'L{int(lane):03d}_C{chunk}',r1=str(r1),r2=str(r2),input_gib=(r1.stat().st_size+r2.stat().st_size)/2**30))
+        if missing_raw:fq=[]
         metrics=run/'results'/m['case_id']/'bamtools'/sid
         flags=metrics/(sid+'.bam_metric.flag_counts.tsv');summary=metrics/(sid+'.bam_metric.summary.tsv')
         # Published native metadata stays small and independent of work paths.
@@ -53,7 +57,8 @@ def case_input(run,cfg):
         else:save(versions,{})
         samples.append(dict(run_id=m['case_id'],acquisition_run_id=next(iter(acquisitions)),sample_id=sid,
             bam=str(bam),bai=str(bai),bam_gib=bam.stat().st_size/2**30,
-            bamtools_flags=str(flags),bamtools_summary=str(summary),source_versions=str(versions),fastqs=fq))
+            bamtools_flags=str(flags),bamtools_summary=str(summary),source_versions=str(versions),fastqs=fq,
+            raw_qc_unavailable=('Processing FASTQs were retired before raw QC was retained; raw yield/Q30 unavailable.' if missing_raw else '')))
     profile=unique(site['lab_qc']['reference_profiles'],'reference profile')
     data=dict(scope='case',samples=samples,expected_samples={m['case_id']:[s['sample_id'] for s in samples]},
               reference=profile['reference'],fai=profile['fai'],logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
@@ -117,7 +122,9 @@ def reuse(s):
     required=[sid+'.wgs_metrics.txt',sid+'.insert_size_metrics.txt',sid+'.bammetrics.version.txt',sid+'.picard.version.txt']
     required += [sid+'_'+q['label']+'.fastp.'+suffix for q in s['fastqs'] for suffix in ('json','html','version.txt')]
     if any(n not in files for n in required):raise ValueError('Retained metrics incomplete: '+sid)
-    return dict(fastp=dict(files=fastp),insert=dict(files=insert),coverage=dict(files=coverage,producer='parabricks.bammetrics'))
+    result=dict(insert=dict(files=insert),coverage=dict(files=coverage,producer='parabricks.bammetrics'))
+    if s['fastqs']:result['fastp']=dict(files=fastp)
+    return result
 
 
 def aggregate(run_id,cfg,selections=()):
@@ -154,11 +161,12 @@ def aggregate(run_id,cfg,selections=()):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain-case','aggregate','deliver-aggregate'])
-    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[])
+    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[]);p.add_argument('--allow-missing-fastq',action='store_true')
     a=p.parse_args();cfg=read(a.config)
     if a.action=='aggregate':result=aggregate(a.run_id,cfg,a.select)
     elif a.action=='deliver-aggregate':result=deliver_aggregate(a.run_id,cfg)
-    else:result=(case_input if a.action=='case-input' else retain_case)(a.run_dir,cfg)
+    elif a.action=='case-input':result=case_input(a.run_dir,cfg,a.allow_missing_fastq)
+    else:result=retain_case(a.run_dir,cfg)
     print(json.dumps(result,indent=2))
 
 if __name__=='__main__':main()
