@@ -137,3 +137,10 @@ Fir storage management component: native-intake/v1.4.0 candidate. Native tools a
 RNA QC stage and retained-metric run aggregation to the explicit managed route.
 No full Phase1 software-suite recreation or main/default scientific-route
 change. See [component release](docs/releases/native-intake-v1.5.0.md).
+
+## Additional RSeQC RNA QC component
+
+Owner direction adds the seven documented nf-core/rnaseq RSeQC modules through
+`native-intake/v1.6.0` / `codex/rseqc-rna-qc`, on the v1.5.0 minimum-QC base.
+No native caller/reference/selection or MOHCCN threshold change. See
+[component release](docs/releases/native-intake-v1.6.0.md).
