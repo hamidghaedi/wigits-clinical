@@ -42,8 +42,12 @@ class RnaQcTests(unittest.TestCase):
             self.assertEqual(rna.raw_reference(cfg,'RUN','RNA',str(log))['files'],{'raw.json':'/original.json'})
             self.assertIsNone(rna.raw_reference(cfg,'DIFFERENT_RUN','RNA',str(log)))
 
-    def test_minimum_uses_existing_images_without_legacy_qc_suite(self):
+    def test_rseqc_is_additional_and_can_be_disabled_explicitly(self):
         cfg=dict(project_root='/project/mohcc')
+        self.assertEqual(set(rna.resources(cfg)['containers']),{'fastp_image','multiqc_image','rseqc_image'})
+        self.assertEqual(len(rna.resources(cfg)['rseqc_modules']),7)
+        cfg['rna_qc']={'rseqc_enabled':False}
+        self.assertEqual(rna.resources(cfg)['rseqc_modules'],[])
         self.assertEqual(set(rna.resources(cfg)['containers']),{'fastp_image','multiqc_image'})
         self.assertIn('MOHCCN',rna.resources(cfg)['criteria_id'])
 

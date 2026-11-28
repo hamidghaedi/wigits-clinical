@@ -15,7 +15,7 @@ mkdir -p "$out/logs";cd "$out"
 readarray -t images < <(python3 - "$input" <<'PY'
 import json,sys
 c=json.load(open(sys.argv[1]))['containers']
-for k in ('fastp_image','multiqc_image'):print(c[k])
+for k in ('fastp_image','multiqc_image','rseqc_image'):print(c.get(k,''))
 PY
 )
 export NXF_SYNTAX_PARSER=v1 NXF_ANSI_LOG=false
@@ -23,5 +23,5 @@ export NXF_APPTAINER_CACHEDIR="$CONTAINER_DIR" NXF_SINGULARITY_CACHEDIR="$CONTAI
 nextflow run "$here/rna_laboratory_qc.nf" -entry LAB_RNA_QC \
   -c "${WIGITS_SITE_CONFIG:-$here/conf/frontenac.config}" \
   --manifest "$input" --outdir "$out/results" --release_commit "$(git -C "$here" rev-parse HEAD)" \
-  --fastp_image "${images[0]}" --multiqc_image "${images[1]}" \
+  --fastp_image "${images[0]}" --multiqc_image "${images[1]}" --rseqc_image "${images[2]}" \
   -work-dir "$out/work" -with-trace "$out/execution_trace.txt" -resume "$@"

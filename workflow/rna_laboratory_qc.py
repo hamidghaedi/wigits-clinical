@@ -15,6 +15,7 @@ import zipfile
 from fir_data_management import read, save, manifest, state, alignment, unique
 from case_laboratory_qc import metadata
 import prepare_native_manifest as intake
+from rseqc_qc import MODULES, allowance
 
 
 def resources(cfg):
@@ -22,7 +23,17 @@ def resources(cfg):
     result=dict(criteria_id='MOHCCN Gold Cohort v1.3 / WGTS guideline v1.1, June2025',
         containers={k:str(root/'containers'/v) for k,v in dict(fastp_image='fastp-1.0.1--heae3180_0.sif',
             multiqc_image='multiqc-1.32--pyhdfd78af_0.sif').items()})
-    result.update(cfg.get('rna_qc',{}));return result
+    result.update(cfg.get('rna_qc',{}))
+    result.setdefault('rseqc_enabled',True)
+    result.setdefault('rseqc_modules',list(MODULES) if result['rseqc_enabled'] else [])
+    if len(set(result['rseqc_modules']))!=len(result['rseqc_modules']) or set(result['rseqc_modules'])-set(MODULES):
+        raise ValueError('Unknown or duplicate RSeQC modules')
+    if result['rseqc_enabled']:
+        result.setdefault('annotation_bed',str(root/'qc/hg38_GENCODE_V44_Comprehensive.bed'))
+        result.setdefault('annotation_label','GRCh38 GENCODE v44 BED12 (QC annotation; native analysis remains GENCODE v38)')
+        result['containers'].setdefault('rseqc_image',str(root/'containers/rseqc-5.0.3.sif'))
+    else:result['rseqc_modules']=[]
+    return result
 
 
 def raw_reference(cfg,acquisition,sid,star_log):
@@ -63,6 +74,16 @@ def case_input(run,cfg,historical=False):
         if path and path.is_file():saved[sid+suffix]=str(path)
         elif not historical:raise ValueError('Expected native RNA '+kind+' output before cleanup')
         else:notes.append('Native '+kind+' output unavailable; not reconstructed by realignment.')
+    prior_root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id']
+    prior=read(prior_root/'metrics.json') if (prior_root/'metrics.json').is_file() else {}
+    options=resources(cfg)
+    if prior.get('status')=='COMPLETE' and prior.get('analysis_id')==m['analysis_id']:
+        for path in (prior_root/'report/qc').iterdir():
+            if path.is_file() and ('.rseqc.' not in path.name and not any(module in path.name for module in MODULES)):
+                saved.setdefault(path.name,str(path))
+        if any(name.endswith('.fastp.json') for name in saved):
+            fastqs=[];missing=False
+            notes.append('Raw QC reused from this exact analysis; no FASTQ rescan.')
     reused=raw_reference(cfg,acquisition,sid,native.get('star')) if missing else None
     if reused:
         saved.update(reused['files']);missing=False
@@ -75,7 +96,10 @@ def case_input(run,cfg,historical=False):
         bam=str(bam),bai=str(bai),bam_gib=bam.stat().st_size/2**30,fastqs=fastqs,saved_files=saved,
         expected_lane_pairs=len(pairs),raw_qc_unavailable=('Historical raw RNA QC was not retained before processing FASTQs were retired.' if missing else ''),
         source_notes=notes)
-    data=dict(resources(cfg),assay='rna',scope='case',samples=[row],phase=m['phase'],
+    row['rseqc_modules']=options['rseqc_modules']
+    row['rseqc_to_run']=options['rseqc_modules']
+    row['rseqc_allowances']={module:allowance(module,row['bam_gib']) for module in row['rseqc_to_run']}
+    data=dict(options,assay='rna' ,scope='case',samples=[row],phase=m['phase'],
         expected_samples={m['case_id']:[sid]},run_metadata={m['case_id']:metadata([lib])},
         logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
     path=state(run)/'rna_qc_manifest.json';save(path,data)
@@ -102,8 +126,9 @@ def retain(run,cfg):
     for s in data['samples']:
         row=dict(s);row['metrics_directory']=str(root/'report/qc');samples.append(row)
     result=dict(status='COMPLETE',assay='rna',analysis_id=m['analysis_id'],samples=samples,
-        criteria_id=data['criteria_id'],phase=data['phase'],run_directory=str(run))
-    save(root/'metrics.json',result);save(state(run)/'rna_qc_retained.json',dict(status='COMPLETE',metrics=str(root/'metrics.json')))
+        criteria_id=data['criteria_id'],phase=data['phase'],run_directory=str(run),
+        rseqc_modules=data['rseqc_modules'],annotation_label=data.get('annotation_label'))
+    save(root/'metrics.json',result);save(state(run)/'rna_qc_retained.json',dict(status='COMPLETE',metrics=str(root/'metrics.json'),rseqc_modules=data['rseqc_modules']))
     stage(data,unique((root/'report').glob('*.multiqc_report.html'),'RNA report'),cfg,m['analysis_id'])
     return result
 
@@ -169,7 +194,7 @@ def prepare(args):
     if sorted(s['sample_id'] for s in samples)!=sorted(m['expected_samples'][args.run]):raise ValueError('RNA report membership differs')
     root=Path(args.metrics);dest=Path('qc');dest.mkdir()
     for path in root.iterdir():
-        if path.is_file() and path.name.endswith(('.fastp.json','.fastp.html','.Log.final.out','.md.metrics','.isf.summary.tsv','.version.txt','.source_notes.json')):
+        if path.is_file() and any(path.name.startswith(s['sample_id']) for s in samples) and (path.name.endswith(('.fastp.json','.fastp.html','.Log.final.out','.md.metrics','.isf.summary.tsv','.version.txt','.source_notes.json','.txt','.xls','.r','.R','.pdf','.log')) or ('.rseqc.' in path.name and path.suffix=='.json')):
             shutil.copy2(path,dest/path.name)
     shutil.copy2(args.logo,'logo.jpg');shutil.copy2(args.css,'report.css');data={};notes=[]
     for s in samples:
@@ -177,17 +202,22 @@ def prepare(args):
         if not raw and not s.get('raw_qc_unavailable'):raise ValueError('Required raw RNA QC is missing: '+sid)
         if s.get('raw_qc_unavailable'):notes.append(sid+': '+s['raw_qc_unavailable'])
         notes.extend(sid+': '+note for note in s.get('source_notes',[]))
+        expected=set(s.get('rseqc_modules',[]))
+        completed={read(p)['module'] for p in dest.glob(sid+'.rseqc.*.json') if read(p).get('status')=='COMPLETE'}
+        if expected-completed:raise ValueError('RSeQC modules missing for '+sid+': '+', '.join(sorted(expected-completed)))
         row=raw_counts(raw);row.update(star_counts(dest/(sid+'.Log.final.out')))
         row.update(isofox_summary(dest/(sid+'.isf.summary.tsv')));data[sid]=row
     if m.get('missing_samples'):notes.append('PARTIAL RUN: missing RNA libraries '+', '.join(m['missing_samples']))
     notes.append(m['criteria_id']+". Tier A: at least 80 million read pairs; sequencing guideline: >75% bases at Q30 for 2x150 bp. Queen's rRNA/coding/mean-insert values are guidance without fixed RNA cutoffs. Native fragment median is not a mean; unavailable rRNA/coding fractions are not inferred from ISOFOX enriched/genic counts.")
+    if m.get('rseqc_enabled'):
+        notes.append('Additional RSeQC diagnostics: '+m['annotation_label']+'. Read-distribution tags are not equivalent to a whole-library coding fraction or an rRNA estimate; native module sampling is recorded in retained receipts.')
     headers={k:dict(title=title,format='{:,.2f}',**extra) for k,title,extra in [
         ('raw_reads','Raw reads',{}),('raw_read_pairs','Raw read pairs',{}),('raw_gb','Raw Gb',{}),
         ('raw_q30_pct','Raw Q30',dict(suffix='%',max=100)),('star_input_pairs','STAR input pairs',{}),
         ('star_unique_pct','STAR uniquely mapped',dict(suffix='%',max=100)),('star_multimapped_pct','STAR multimapped',dict(suffix='%',max=100)),
         ('native_fragment_median','Native fragment median',dict(suffix=' bp')),('rrna_fraction_pct','rRNA fraction',dict(suffix='%')),('coding_fraction_pct','Coding fraction',dict(suffix='%'))]}
     info=m.get('run_metadata',{}).get(args.run,{})
-    header=[{'Project':info.get('project_id','')},{'Pipeline Version':'native-intake/v1.5.0'},
+    header=[{'Project':info.get('project_id','')},{'Pipeline Version':'native-intake/v1.6.0'},
         {('Case ID' if m['scope']=='case' else 'Run ID'):args.run}]
     header += [{label:info.get(key,'')} for key,label in [('batch_id','Batch ID'),('tissue_type','Tissue Type'),
         ('flowcell_id','Flowcell ID'),('run_date','Run Date'),('report_date','Report Date')]]
@@ -195,7 +225,7 @@ def prepare(args):
         custom_logo='logo.jpg',custom_logo_width=50,custom_logo_title='Marathon of Hope Cancer Centres Network',
         custom_css_files=['report.css'],show_analysis_paths=False,show_analysis_time=False,
         report_comment=' '.join(notes),report_header_info=header,
-        module_order=[{name:dict(generalstats=False)} for name in ('fastp','star','picard')]+['custom_content'],
+        module_order=[{name:dict(generalstats=False)} for name in (('fastp','star','picard','rseqc') if m.get('rseqc_enabled') else ('fastp','star','picard'))]+['custom_content'],
         custom_data=dict(rna_summary=dict(section_name='RNA library summary',plot_type='generalstats',pconfig=dict(id='rna_summary'),headers=headers,data=data)))
     save('multiqc_config.json',config);save('provenance/summary.json',data);save('provenance/input_manifest.json',m)
     save('provenance/release.json',dict(commit=args.commit))
@@ -213,11 +243,15 @@ def finalize(args):
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain','aggregate','deliver','prepare','finalize'])
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['is-current','case-input','retain','aggregate','deliver','prepare','finalize'])
     for name in ['config','run-dir','manifest','run','metrics','logo','css','commit']:p.add_argument('--'+name)
     p.add_argument('--allow-missing-fastq',action='store_true');p.add_argument('--select',action='append',default=[])
     a=p.parse_args()
-    if a.action=='prepare':prepare(a)
+    if a.action=='is-current':
+        cfg=read(a.config);path=state(Path(a.run_dir))/'rna_qc_retained.json'
+        current=read(path) if path.is_file() else {}
+        sys.exit(0 if current.get('status')=='COMPLETE' and set(resources(cfg)['rseqc_modules']).issubset(current.get('rseqc_modules',[])) else 1)
+    elif a.action=='prepare':prepare(a)
     elif a.action=='finalize':finalize(a)
     elif a.action=='case-input':print(json.dumps(case_input(a.run_dir,read(a.config),a.allow_missing_fastq)))
     elif a.action=='retain':print(json.dumps(retain(a.run_dir,read(a.config))))

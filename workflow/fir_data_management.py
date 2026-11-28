@@ -186,6 +186,9 @@ def require_rna_qc(run,cfg):
         receipt=state(run)/'rna_qc_retained.json'
         if not receipt.is_file() or read(receipt).get('status')!='COMPLETE':
             raise ValueError('RNA laboratory metrics must be retained before raw/BAM cleanup')
+        required=cfg.get('rna_qc',{}).get('rseqc_modules',[])
+        if cfg.get('rna_qc',{}).get('rseqc_enabled',True) and not set(required).issubset(read(receipt).get('rseqc_modules',[])):
+            raise ValueError('Configured RSeQC metrics must be retained before raw/BAM cleanup')
 
 
 def early_cleanup(run,cfg,apply=False):

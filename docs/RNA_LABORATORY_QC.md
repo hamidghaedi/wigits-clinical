@@ -1,7 +1,8 @@
-# MOHCCN minimum RNA laboratory QC
+# RNA laboratory QC: MOHCCN criteria and RSeQC diagnostics
 
-The default is the minimum required assessment, rather than recreation of the
-Phase 1 software suite. Owner clarification: 28 November 2026.
+Owner direction, 28 November 2026: retain the MOHCCN minimum criteria and add
+RSeQC as an additional diagnostic layer. Its measurements do not create new
+pass/fail thresholds or change native scientific analysis.
 
 | Assessment | Source and treatment |
 |---|---|
@@ -18,12 +19,13 @@ Instrument PF/yield/occupancy require supplied instrument/demultiplexing results
 software read survival is not instrument PF. This is technical assessment,
 not clinical sign-out or a claim that RNA is biologically robust.
 
-## Minimal implementation
+## Implementation
 
 `LAB_RNA_QC` reuses the existing QC-only fastp process for raw counts and Q30,
 then renders a report from those small products and native STAR/Picard outputs.
-It adds no Falco, RSeQC, flagstat, annotation BED, reference download or new BAM
-metric pass. fastp does not write processed FASTQs or alter scientific inputs.
+The additional RSeQC layer reads the existing RNA BAM through task symlinks;
+it writes small metrics, logs and plots. No Falco or separate flagstat task is
+added. fastp does not write processed FASTQs or alter scientific inputs.
 Previously retained matching raw QC can be reused without scanning FASTQs again.
 Its before-filtering values retain their original meaning.
 
@@ -54,8 +56,43 @@ It reports missing members as PARTIAL and requires `--select SAMPLE=ANALYSIS`
 for multiple attempts. Mixed runs require `--assay dna` or `--assay rna`.
 No BAM or FASTQ scan is needed for that aggregation. Branding, metadata and
 one-library-per-summary-row follow the existing MOHCCN presentation, without
-requiring old software panels. Canonical delivery remains
+requiring unrelated old software panels. Canonical delivery remains
 `MOHCCN/<phase>/qc_reports/<original_sequencing_run_id>/`.
+
+## Additional RSeQC suite
+
+The seven selected modules match the documented nf-core/rnaseq default set:
+`bam_stat`, `inner_distance`, `infer_experiment`, `junction_annotation`,
+`junction_saturation`, `read_distribution` and `read_duplication`.
+Reference: https://nf-co.re/rnaseq/3.28.0/parameters/#rseqc_modules . This is a
+public workflow precedent, not evidence that every MOHCCN centre uses this set.
+Tool semantics: https://rseqc.sourceforge.net/ .
+
+Use existing pinned `rseqc-5.0.3.sif`, isolated from host Python packages.
+The existing Phase1 GRCh38 GENCODE v44 comprehensive BED12 is a separately
+labelled QC annotation. It matches the assembly, but is not the native STAR/
+ISOFOX GENCODE v38 reference and does not replace it. These diagnostics should
+not be mistaken for exact native-annotation counts. No expression, fusion,
+caller, reference-index or variant-selection change is introduced.
+
+Each module is a separate single-threaded Slurm task. Walltime scales with RNA
+BAM size; duplication/saturation receive larger memory allowances. These are
+initial allowances, not full-size worker performance guarantees. Native RSeQC
+sampling defaults are retained; no external downsampling is introduced. Raw
+read-pair/Q30 totals remain full-lane values, distinct from sampled diagnostics.
+`read_distribution` tag assignment is not a whole-library coding or rRNA fraction.
+No new rRNA percentage is inferred by adding this suite.
+
+`rna_qc.rseqc_enabled` defaults true in the new component; explicit false keeps
+the minimum route. `rna_qc.rseqc_modules` can select a documented subset. Keep
+this list in the worker cleanup policy so old minimum-only receipts cannot
+permit deletion before the newly requested diagnostics are retained.
+The reusable case helper recognises older receipts, reuses their small raw/native
+QC products, and adds RSeQC without rerunning alignment or raw FASTQ QC.
+A complete matching receipt skips repeat computation. Run aggregation uses
+retained products only; older caches without RSeQC are disclosed and cannot
+silently gain measurements from another analysis. Running frozen workflows stay
+unchanged; use the new helper on existing BAMs or select it for future packages.
 
 fastp requests 4 CPUs/6 GiB with lane-size walltime; rendering requests 1 CPU/6 GiB.
 Metric-producing work runs under Slurm. Small retained-file copies are local.

@@ -7,6 +7,26 @@ params.outdir = null
 params.release_commit = null
 params.fastp_image = null
 params.multiqc_image = null
+params.rseqc_image = null
+
+process RNA_RSEQC {
+    tag "$sample:$module"
+    container params.rseqc_image
+    cpus 1
+    memory { allowance.memory_gib.GB }
+    time { allowance.minutes.min }
+    input:
+    tuple val(run), val(sample), val(module), val(allowance), path(bam), path(bai)
+    path bed
+    path helper
+    output:
+    tuple val(run), path('rseqc/*'), emit: files
+    script:
+    """
+    env -u PYTHONPATH -u PYTHONHOME PYTHONNOUSERSITE=1 python3 -I ${helper} \
+      --module '${module}' --bam ${bam} --bed ${bed} --sample '${sample}' --out rseqc
+    """
+}
 
 process RNA_SAVED {
     executor 'local'
@@ -58,16 +78,25 @@ workflow LAB_RNA_QC {
         if (group.collect { it.sample_id }.sort() != m.expected_samples[run]?.sort()) error "RNA membership differs: $run"
     }
     def sizes = samples.groupBy { it.run_id }.collectEntries { run, group ->
-        [(run): group.sum { s -> s.reuse_files ? 1 : (s.fastqs.size() + 1) }]
+        [(run): group.sum { s -> s.reuse_files ? 1 : (s.fastqs.size() + (s.rseqc_to_run ?: []).size() + 1) }]
     }
     ch = Channel.fromList(samples)
     raw = ch.filter { !it.reuse_files }.flatMap { s -> s.fastqs.collect { q ->
         tuple(s.run_id, s.sample_id, q.label, q.input_gib, file(q.r1, checkIfExists:true), file(q.r2, checkIfExists:true))
     } }
     saved = ch.map { s -> tuple(s.run_id, s.reuse_files ?: s.saved_files) }
+    rseqc = ch.filter { !it.reuse_files }.flatMap { s ->
+        (s.rseqc_to_run ?: []).collect { module ->
+            tuple(s.run_id,s.sample_id,module,s.rseqc_allowances[module],file(s.bam,checkIfExists:true),file(s.bai,checkIfExists:true))
+        }
+    }
     RNA_FASTP(raw)
+    if (samples.any { (it.rseqc_to_run ?: []).size() > 0 }) {
+        RNA_RSEQC(rseqc,file(m.annotation_bed,checkIfExists:true),file("${projectDir}/rseqc_qc.py"))
+    }
     RNA_SAVED(saved)
-    all = RNA_FASTP.out.files.mix(RNA_SAVED.out.files)
+    rseqc_files = samples.any { (it.rseqc_to_run ?: []).size() > 0 } ? RNA_RSEQC.out.files : Channel.empty()
+    all = RNA_FASTP.out.files.mix(RNA_SAVED.out.files).mix(rseqc_files)
         .map { row -> tuple(groupKey(row[0],sizes[row[0]]),row[1..-1]) }.groupTuple()
         .map { key, groups -> tuple(key.groupTarget,groups.flatten()) }
     RNA_REPORT(all,file(params.manifest),file(m.logo),file(m.css),file("${projectDir}/rna_laboratory_qc.py"))
