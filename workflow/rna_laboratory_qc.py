@@ -30,11 +30,14 @@ def resources(cfg):
 def raw_reference(cfg,acquisition,sid,star_log):
     index=cfg.get('rna_qc',{}).get('raw_reference_index')
     if not index or not star_log:return None
-    reference=read(index).get(acquisition,{}).get(sid)
-    if not reference:return None
+    records=read(index).get(acquisition,{})
+    keys=[key for key in records if intake.sample_key(key)==intake.sample_key(sid)]
+    if not keys:return None
+    key=unique(keys,'raw RNA reference for '+sid);reference=dict(records[key])
     pairs=star_counts(Path(star_log))['star_input_pairs']
     # Prevent reuse of an old lane1-only summary for a complete multi-lane run.
     if not pairs or reference['raw_read_pairs']!=pairs:return None
+    reference['files']={sid+name[len(key):] if name.startswith(key) else name:source for name,source in reference['files'].items()}
     return reference
 
 
@@ -65,7 +68,7 @@ def case_input(run,cfg,historical=False):
     reused=raw_reference(cfg,acquisition,sid,native.get('star')) if missing else None
     if reused:
         saved.update(reused['files']);missing=False
-        notes.append('Original Phase1 raw QC reused: same RNA acquisition/library and exact raw-pair count as the current all-lane STAR input; no FASTQ reconstruction.')
+        notes.append('Original Phase1 raw QC reused: same RNA acquisition/library and exact raw-pair count as the current all-lane STAR input. Main table uses before-filtering values; native plots retain the original processing semantics. No FASTQ reconstruction.')
     note=state(run)/'rna_source_notes.json';save(note,dict(notes=notes))
     saved[sid+'.source_notes.json']=str(note)
     site=read(cfg['site_config']);row=dict(run_id=m['case_id'],sample_id=sid,acquisition_run_id=acquisition,

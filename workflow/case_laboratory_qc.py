@@ -127,10 +127,12 @@ def reuse(s):
     return result
 
 
-def aggregate(run_id,cfg,selections=()):
+def aggregate(run_id,cfg,selections=(),assay="auto"):
     site=read(cfg['site_config']);paths,phases=intake.source_paths(site,[]);labs,sources=intake.laboratory(paths,None,phases)
     expected={r['sample_submitter_id']:r for r in labs if r['_run_id']==run_id and r['analyte_type'].upper()=='DNA'}
-    if not expected:
+    has_rna=any(r['_run_id']==run_id and r['analyte_type'].upper()=='RNA' for r in labs)
+    if assay=='auto' and expected and has_rna:raise ValueError('Mixed DNA/RNA run; choose --assay dna or --assay rna')
+    if assay=='rna' or (assay=='auto' and not expected):
         from rna_laboratory_qc import aggregate as aggregate_rna
         return aggregate_rna(run_id,cfg,selections)
     selected=dict(x.split('=',1) for x in selections);candidates={sid:[] for sid in expected}
@@ -163,9 +165,9 @@ def aggregate(run_id,cfg,selections=()):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain-case','aggregate','deliver-aggregate'])
-    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[]);p.add_argument('--allow-missing-fastq',action='store_true')
+    p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[]);p.add_argument('--allow-missing-fastq',action='store_true');p.add_argument('--assay',choices=['auto','dna','rna'],default='auto')
     a=p.parse_args();cfg=read(a.config)
-    if a.action=='aggregate':result=aggregate(a.run_id,cfg,a.select)
+    if a.action=='aggregate':result=aggregate(a.run_id,cfg,a.select,a.assay)
     elif a.action=='deliver-aggregate':result=deliver_aggregate(a.run_id,cfg)
     elif a.action=='case-input':result=case_input(a.run_dir,cfg,a.allow_missing_fastq)
     else:result=retain_case(a.run_dir,cfg)

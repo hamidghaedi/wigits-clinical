@@ -6,6 +6,7 @@
 set -eo pipefail
 here="${WIGITS_WORKFLOW_DIR:?Set the published workflow directory}"
 source "${WIGITS_SITE_ENV:-$here/conf/frontenac_paths.env}"
+[[ "${WIGITS_SITE_CONFIG:-}" != */narval.config ]] || export NXF_OFFLINE=true
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load "$NEXTFLOW_MODULE" "$APPTAINER_MODULE"
 set -u
