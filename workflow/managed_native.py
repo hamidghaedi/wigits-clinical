@@ -114,7 +114,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['adopt-alignment','source','native-complete','complete','existing-input','existing-complete']);p.add_argument('--run-dir',type=Path,required=True);p.add_argument('--config',required=True)
     a=p.parse_args();cfg=config(a.config);inside(a.run_dir,Path(cfg['scratch_root'])/'analysis')
     if a.action=='adopt-alignment':out=adopt(a.run_dir,cfg)
-    elif a.action=='source':out=prepare_source(a.run_dir,cfg)
+    elif a.action=='source':
+        out=prepare_source(a.run_dir,cfg);save(state(a.run_dir)/'native_source.json',out)
     elif a.action=='existing-input':out=existing_input(a.run_dir,cfg)
     elif a.action=='existing-complete':out=existing_complete(a.run_dir,cfg)
     else:out=complete(a.run_dir,cfg,a.action=='native-complete')
