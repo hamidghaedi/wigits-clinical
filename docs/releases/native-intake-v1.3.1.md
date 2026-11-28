@@ -19,3 +19,11 @@ checksums, options, FASTQs and logs. New v1.3.1 profiles carry offline mode dire
 Owner must execute the startup probe on Narval because coordinator SSH authentication
 is rejected. After a successful compute probe, resume the existing attempt.
 Layout and cleanup remain paused pending final owner paths.
+
+Validation:224 unit tests (three existing skips) pass. Frontenac compute probe
+12517028 completed0:0 in27s with unusable HTTP/HTTPS proxy settings: pinned
+nf-schema2.7.2 loaded offline, all27 native image sizes matched and91 cached
+image headers were inspected. Native --help completed without analysis inputs
+or task submission. Independent Narval metadata lists35 cached images, with
+all27 native names/sizes matching and plugin classes/JARs present. Narval compute
+execution is still owner-run because coordinator SSH authentication is rejected.
