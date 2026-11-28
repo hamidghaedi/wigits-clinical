@@ -9,6 +9,6 @@
   "rc2_alignment_root": "/mnt/CHIDATA/projects/MOHCCN/analysis/alignments",
   "replace_rc2_alignments": true,
   "account": "def-ghaedi",
-  "globus": "globus",
+  "globus": "/home/ghaedi/globus_env/bin/globus",
   "workflow_directory": "/home/ghaedi/projects/def-ghaedi/ghaedi/mohcc/releases/WiGiTS/native-intake-v1.4.0/workflow"
 }

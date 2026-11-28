@@ -5,7 +5,9 @@
 set -euo pipefail
 here="${WIGITS_WORKFLOW_DIR:?Bind the released workflow directory}"
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
-if [[ "${1:-}" == --aggregate ]]; then
+if [[ "${1:-}" == --preflight ]]; then
+  "$py" "$here/fir_data_management.py" preflight --config "${2:?policy JSON}"
+elif [[ "${1:-}" == --aggregate ]]; then
   shift; config="${1:?policy JSON}";run="${2:?run ID}";shift 2
   result="$($py "$here/case_laboratory_qc.py" aggregate --config "$config" --run-id "$run" "$@")"
   input="$(printf '%s' "$result" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["manifest"])')"

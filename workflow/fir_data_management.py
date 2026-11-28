@@ -35,11 +35,22 @@ def config(path):
     if cfg.get('worker')!='fir':raise ValueError('Only the Fir storage policy is implemented')
     return cfg
 
+def transfer_environment():
+    env=dict(os.environ)
+    for key in ('PYTHONPATH','PYTHONHOME'):env.pop(key,None)
+    env['PYTHONNOUSERSITE']='1'
+    return env
+
+
 def preflight(cfg):
     cli=cfg.get('globus','globus')
     if not shutil.which(cli):raise ValueError('Globus CLI is unavailable on this worker; set the existing executable path in the Fir policy before submitting')
-    subprocess.run([cli,'whoami','--format','json'],text=True,capture_output=True,check=True,timeout=60)
-    return dict(status='READY',globus=shutil.which(cli))
+    subprocess.run([cli,'whoami','--format','json'],text=True,capture_output=True,check=True,timeout=60,env=transfer_environment())
+    client=Globus(cli)
+    for endpoint,path in ((cfg['fir_collection'],cfg['nearline_root']),(cfg['rc2_collection'],cfg['rc2_alignment_root'])):
+        reply=client.call('stat',endpoint+':'+path)
+        if reply.get('type')!='dir':raise ValueError('Transfer root is unavailable: '+path)
+    return dict(status='READY',globus=shutil.which(cli),transfer_roots_accessible=True)
 
 
 def manifest(run): return read(Path(run)/'package/case_manifest.json')
@@ -151,7 +162,7 @@ def retain_compact(run,cfg):
 class Globus:
     def __init__(self,executable='globus'):self.executable=executable
     def call(self,*args):
-        p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=120)
+        p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=120,env=transfer_environment())
         return json.loads(p.stdout)
     def task(self,task):return self.call('task','show',task)
     def transfer(self,receipt,source,destination,items):

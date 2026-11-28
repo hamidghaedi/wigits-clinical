@@ -169,3 +169,25 @@ while FASTQs can retire after QC. There is no alignment/caller invocation and no
 rewriting of old source bindings. If an old failed head has recovered branches
 under another head, it needs an explicit supported completion binding before
 BAM archival; this tool never invents that success.
+
+## Fir Globus runtime confirmed by owner, November28
+
+Bind `/home/ghaedi/globus_env/bin/globus` directly. The owner reports a fresh
+home-directory environment using Alliance Python3.12.4, globus-cli3.41.0 and
+globus-sdk4.3.0, with successful identity/task listing. The former working
+`scratch/blca_atlas/software/globus_env3` environment was removed by the owner’s
+other tool. Do not fall back to the old scratch location or the RC2-only helper
+venv. Credentials stay in the owner’s existing Globus store; none are transferred.
+
+Login success does not establish compute-node networking. Before the first live
+managed case, run the same reusable storage job in non-destructive preflight mode:
+
+```bash
+sbatch --account=def-ghaedi --export=ALL \
+  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --preflight POLICY_JSON
+```
+
+It checks the configured executable, authenticated identity and both transfer roots
+from the compute job. It does not submit a transfer or delete data. Authentication
+may need normal renewal later; submitted Globus transfers run independently of
+the login terminal, while dependent cleanup still requires its controller/job.

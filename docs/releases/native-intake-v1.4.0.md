@@ -23,7 +23,7 @@ Implemented in [Fir data management](../FIR_DATA_MANAGEMENT.md):
   retirement of consumed FASTQs without marking BAM archival eligible.
 - Worker Globus executable/authentication is preflighted before new managed analysis.
 
-Validation: 242 unit tests pass with three existing skips; 14 pytest feature tests
+Validation: 243 unit tests pass with three existing skips; 14 pytest feature tests
 and three adapter tests pass. Slurm12516998 completed0:0: per-case and run MultiQC,
 two libraries each, retained metrics only, no BAM/FASTQ reads. Slurm12517000
 completed0:0: native existing-output checkpoint intake with RNA-QC hook, zero
@@ -37,3 +37,10 @@ main plus the released v1.3.0 component. Main promotion retains the normal PR po
 Existing heads/packages retain their original versions. Deployment and an actual
 managed full-case scientific comparison are separate from these bounded tests.
 Runtime records remain external; coordinator QC receipt names exact paths/tasks.
+
+Follow-up Slurm12517003 also completed0:0 after adding retained RNA STAR QC;
+the case/run tables still contain exactly the two DNA libraries, with RNA plots
+kept outside DNA General Statistics. Owner-confirmed Fir Globus now resides at
+`/home/ghaedi/globus_env/bin/globus`; bind it directly and isolate host Python
+environment variables. A reusable compute preflight remains the first worker
+execution step, separate from the completed Frontenac/transport tests.

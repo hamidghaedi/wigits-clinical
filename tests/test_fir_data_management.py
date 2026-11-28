@@ -62,7 +62,7 @@ class StorageTests(unittest.TestCase):
         dm.save(self.root/'project/qc/analyses/A1/metrics.json',dict(status='COMPLETE',analysis_id='A1'))
 
     def test_checkpoint_preserves_redux_context_and_rna_identity(self):
-        rows=list(csv.DictReader((dm.state(self.run)/'restart.csv').open()))
+        with (dm.state(self.run)/'restart.csv').open() as f:rows=list(csv.DictReader(f))
         self.assertEqual([r['filetype'] for r in rows],['redux_dir','bamtools_dir','redux_dir','bamtools_dir','bam','bai'])
         self.assertEqual({r['sample_id'] for r in rows},{'KQ0001-DNA','KQ0001-gDNA','KQ0001-RNA'})
         self.assertTrue(all(Path(r['filepath']).exists() for r in rows))
@@ -146,6 +146,19 @@ class StorageTests(unittest.TestCase):
         with patch.object(dm.shutil,'which',return_value=None):
             with self.assertRaisesRegex(ValueError,'Globus CLI is unavailable'):dm.preflight(self.cfg)
         self.assertTrue(Path(self.files[0]['destination']).exists())
+
+    def test_preflight_binds_existing_cli_without_host_python_leakage(self):
+        import os
+        cfg=dict(self.cfg,globus='/home/ghaedi/globus_env/bin/globus')
+        with patch.dict(os.environ,{'PYTHONPATH':'/unrelated/site','PYTHONHOME':'/other'}), \
+             patch.object(dm.shutil,'which',return_value=cfg['globus']), \
+             patch.object(dm.subprocess,'run') as execute, \
+             patch.object(dm.Globus,'call',return_value={'type':'dir'}):
+            result=dm.preflight(cfg)
+        self.assertEqual(result['status'],'READY')
+        env=execute.call_args.kwargs['env']
+        self.assertNotIn('PYTHONPATH',env);self.assertNotIn('PYTHONHOME',env)
+        self.assertEqual(env['PYTHONNOUSERSITE'],'1')
 
     def test_other_worker_policy_is_not_silently_used(self):
         p=self.root/'bad.json';dm.save(p,dict(worker='narval'))

@@ -46,6 +46,7 @@ case "$entry" in
         fi ;;
     *) echo "Unknown entry: $entry" >&2; exit 2 ;;
 esac
+unset WIGITS_DATA_MANAGEMENT_CONFIG
 source "$config"
 # CLI overrides the prepared site value; old packages use the measured default.
 if [[ "$entry" == native ]]; then
