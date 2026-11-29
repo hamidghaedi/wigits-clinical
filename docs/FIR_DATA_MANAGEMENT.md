@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.4.1 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.7.0 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -13,12 +13,33 @@ flowchart TD
   C --> D[Per-case laboratory QC]
   D --> E[Delete consumed scratch FASTQs and preparation intermediates]
   E --> F[Native downstream tools, ORANGE and selected CH / neo extensions]
-  F --> G[Retain compact results on project]
+  F --> G[Retain compact results on scratch]
   G --> H[Separate Slurm job: Globus BAM / index copies to nearline]
   H --> I[Delete scratch BAMs and completed bulk work; release case slot]
   I --> J[Separate Slurm job: Globus return to RC2]
   J --> K[Delete temporary nearline BAM / index copies]
 ```
+
+## Runtime storage, November29 revision
+
+Fir runtime writes use policy `output_root=/scratch/ghaedi/mohcc`, including
+`qc/analyses`, `qc/rna_analyses`, `qc/runs`, staged phase QC HTMLs and
+`deliverables/<pipeline_version_analysis_id>/<tumour_run>/<patient>/`.
+`deliverables_root` must be beneath that output root. Native results/work/logs
+already use scratch. Project storage retains source, reference/container assets,
+shared configuration and original laboratory manifests. No runtime deliverable
+copy to project is required before nearline staging. This avoids the reported
+intermittent project EDQUOT path; it does not repair Lustre itself.
+
+Completed legacy DNA/RNA QC under project is read-only input: the retry copies
+its small cache to scratch and rebinds paths, then retries HTML delivery without
+recalculating metrics. Run aggregation reads both roots, deduplicating the same
+analysis ID while preserving warnings for genuinely different analyses. Old
+project deliverables are left intact. Existing configurations without
+`output_root` keep their prior behavior; deploy the explicit Fir policy with
+this release. Retained compact scratch products are protected from bulk work
+cleanup, but remain subject to the site's scratch policy until externally
+archived. The nearline/RC2 success gates and per-library NAS paths are unchanged.
 
 ## Select for new work
 

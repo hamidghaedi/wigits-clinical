@@ -62,7 +62,7 @@ work=$(python3 -c 'import json; print(json.load(open("observed.json"))["sort_wor
 apptainer exec --bind /global "$image" samtools view "$bam" | LC_ALL=C sort > source.records
 apptainer exec --bind /global "$image" samtools view "$work/sorted_test.bam" | LC_ALL=C sort > result.records
 cmp source.records result.records
-apptainer exec --bind /global "$image" samtools view -H "$work/sorted_test.bam" | head -1 | rg 'SO:coordinate'
+apptainer exec --bind /global "$image" samtools view -H "$work/sorted_test.bam" | awk 'NR==1' | rg 'SO:coordinate'
 python3 - <<'PY'
 import json,pathlib
 p=pathlib.Path('observed.json');r=json.loads(p.read_text());r['all_records_preserved']=True;r['coordinate_sorted']=True;p.write_text(json.dumps(r,indent=2)+'\n');print(json.dumps(r))

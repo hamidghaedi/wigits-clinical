@@ -1,7 +1,7 @@
 # Task-input sizing for native RNA
 
-Policy **input-v5**, developed November24,2026 on `codex/rna-input-resources`
-at `8504373` and consolidated into the v0.2.0 source on November26. New execution
+Policy **input-v6**, November29,2026, updates only RNA sort on the input-v5
+policy consolidated into v0.2.0. New execution
 packages pin the selected published release or exact commit. DNA input-v4 resource
 rules and analytical arguments are unchanged. Existing packages retain their
 original bindings. See [release notes](releases/v0.2.0.md).
@@ -44,7 +44,7 @@ margins, not a fitted prediction or universal validation.
 | Step | Input | CPUs | Memory GiB before rounding | Walltime h before rounding |
 |---|---|---:|---|---|
 | STAR | Sum of all forward/reverse FASTQs passed to this task |64 |max(96,96+0.5G) |max(2,2×0.042G+0.5) |
-| samtools sort | Unsorted BAM |64 |80 |max(2,2×0.0016G+0.5) |
+| samtools sort | Unsorted BAM |64 |max(80,48+0.0625G) |max(8,2×0.004G+2), rounded up to 2h |
 | MarkDuplicates | Sum of input sorted BAMs |8 |max(128,96+0.125G) |max(12,2×0.060G+1) |
 | ISOFOX | Duplicate-marked BAM |64 |max(160,96+0.25G) |max(2,2×0.003G+0.5) |
 
@@ -55,9 +55,29 @@ successful optical-enabled tasks therefore remain a conservative reference,
 not proof of corrected-mode scaling. Unknown-size observations inform memory
 headroom and runtime floors but are not used to estimate a size rate.
 
-Sort RAM is intentionally tied to its fixed64 threads/default buffer rather
-than increasing with total file size: it spills to disk.80GiB exceeds every
-observed batch RSS by about48%. No sort/compression settings are changed.
+RNA sort now explicitly passes `-m floor(0.70 × allocated_MiB / CPUs)M`,
+using 70% of its allocation for per-thread buffers and reserving 30% for merge,
+compression and other overhead. It keeps64 CPUs. On Fir/Narval the whole native
+sort task runs in `scratch = '$SLURM_TMPDIR'`, with the input BAM symlinked and
+only declared outputs staged back to the shared work directory. The upstream
+module hard-codes `-T <prefix>` after extra arguments: setting `TMPDIR` or adding
+another `-T` does not redirect those files reliably. No native module is changed.
+
+Before sorting, require free node-local space of `ceil(0.30G+16)` GiB. This
+allows about three times the observed compressed output/input ratio plus16GiB;
+it is an initial planning allowance, not a guarantee for every RNA dataset.
+Narval's measured1,106,885,934,258-byte unsorted BAM resolves to64 CPUs,
+128GiB/12h,1433MiB per thread and326GiB local free space. This changes the I/O
+path rather than treating10h of stalled writes as CPU demand. The native
+uncompressed STAR output, aligner arguments and scientific values are unchanged.
+
+The original4h limit came from frozen input-v5. The later10h limit came from
+runtime-recovery/v0.5.1's explicit override. The new recovery config imports the
+same input-v6 sort directives used for future packages, followed by the local
+scratch policy. Existing frozen packages remain untouched. Only failed sort and
+its dependent RNA tasks need rerunning; completed DNA and STAR stay cached when
+the original Nextflow work/cache are retained. Partial sort chunks cannot be
+resumed by samtools itself.
 Picard retains8 CPUs; allocating64 does not turn it into a64-thread traversal.
 The MarkDuplicates128GiB floor exceeds observed RSS by about37%. ISOFOX keeps
 a160GiB floor because one completed full case used123GiB despite its small

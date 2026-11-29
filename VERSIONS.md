@@ -162,3 +162,13 @@ of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
 
 Runtime recovery patch `runtime-recovery/v0.5.1` restores the Java shim execute
 permission after actual worker transfer; v0.5.0 runtime/resource behavior remains.
+
+## Scratch runtime output and local RNA sort
+
+`native-intake/v1.7.0` integrates the tested v1.6.2 retention base and
+runtime-recovery/v0.5.1. Fir's explicit `output_root` redirects compact
+deliverables and DNA/RNA QC writes to scratch while retaining legacy project QC
+as read-only input. RNA input-v6 keeps64 sort CPUs, sizes RAM/time/buffers from
+the actual unsorted BAM and executes the native sort on Slurm node-local disk.
+The Java17 ESVEE recovery and original native scientific inputs remain pinned.
+See docs/releases/native-intake-v1.7.0.md.
