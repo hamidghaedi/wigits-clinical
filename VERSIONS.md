@@ -128,3 +128,10 @@ Frontenac (CAC, Queen's University): Slurm, accounts `def-hpcg6049_cpu` / `def-h
 have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for `TMPDIR` and
 `APPTAINER_TMPDIR`. Containers are shared from
 `containers/NXF_SINGULARITY_CACHEDIR/`.
+
+## Explicit native runtime recovery
+
+`runtime-recovery/v0.5.0` on `codex/esvee-depth-recovery` adds an opt-in
+JDK17 binding for ESVEE2.0.1 and input-sized RNA-sort time through the existing
+monitoring launcher. It preserves the frozen native package and is independent
+of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
