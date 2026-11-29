@@ -3,6 +3,7 @@
 #SBATCH --mem=6G
 #SBATCH --time=1-00:00:00
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 here="${WIGITS_WORKFLOW_DIR:?Bind the released workflow directory}"
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
 if [[ "${1:-}" == --preflight ]]; then
@@ -23,6 +24,8 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
     bash "$here/run_laboratory_qc.sbatch" "$run/state/data_management/case_qc_manifest.json" "$run/stages/lab_qc" -resume
     "$py" "$here/case_laboratory_qc.py" retain-case --run-dir "$run" --config "$config"
     printf '{"status":"COMPLETE"}\n' > "$run/state/data_management/case_qc_retained.json"
+  else
+    "$py" "$here/case_laboratory_qc.py" redeliver-case --run-dir "$run" --config "$config"
   fi
   export WIGITS_SITE_ENV="$run/package/site.env"
   bash "$here/run_case_rna_qc.sh" "$run" "$config" --allow-missing-fastq

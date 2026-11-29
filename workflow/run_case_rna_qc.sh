@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Internal reusable stage: no alignment, calling or raw/BAM copies.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 here="${WIGITS_WORKFLOW_DIR:?Bind published workflow}"
 run="${1:?case run}";policy="${2:?worker policy}";shift 2
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"

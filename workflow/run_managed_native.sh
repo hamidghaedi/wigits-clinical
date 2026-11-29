@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Selected only by a newly frozen Fir data-management policy.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 package="${1:?package}";id="${2:?analysis ID}";shift 2
 run="$(dirname "$package")";here="$package/workflow"
 source "$package/site.env"

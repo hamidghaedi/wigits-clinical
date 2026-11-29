@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 
-from fir_data_management import read,save,manifest,state,alignment,unique,project_directory,copy_project_tree
+from fir_data_management import read,save,manifest,state,alignment,unique,project_directory,copy_project_tree,output_root,qc_record_paths,relocate_qc
 import prepare_native_manifest as intake
 
 
@@ -30,7 +30,7 @@ def metadata(libraries):
 
 def case_input(run,cfg,allow_missing_fastq=False):
     run=Path(run).resolve();m=manifest(run);site=read(cfg['site_config']);samples=[]
-    root=project_directory(Path(cfg['project_root'])/'qc/analyses'/m['analysis_id'],cfg['project_root'])
+    root=project_directory(output_root(cfg)/'qc/analyses'/m['analysis_id'],output_root(cfg))
     for kind,lib in m['runnable_libraries'].items():
         if kind=='rna':continue
         sid=lib['sample_submitter_id'];bam,bai=alignment(run,lib,m['case_id']);fq=[]
@@ -71,8 +71,8 @@ def retain_case(run,cfg):
     run=Path(run).resolve();m=manifest(run);data=read(state(run)/'case_qc_manifest.json')
     source=run/'stages/lab_qc/results'/m['case_id']
     if not (source/'_SUCCESS').is_file():raise ValueError('Per-case QC has not completed')
-    dest=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id']
-    copy_project_tree(source,dest/'report',cfg['project_root'])
+    dest=output_root(cfg)/'qc/analyses'/m['analysis_id']
+    copy_project_tree(source,dest/'report',output_root(cfg))
     samples=[]
     for s in data['samples']:
         row=dict(s);sid=s['sample_id'];root=dest/'libraries'/sid;root.mkdir(parents=True,exist_ok=True)
@@ -93,24 +93,30 @@ def retain_case(run,cfg):
     return result
 
 
+def redeliver_case(run,cfg):
+    m=manifest(run);record=relocate_qc(cfg,'analyses',m['analysis_id'])
+    stage_case_reports(run,cfg,m,record.parent/'report')
+    return dict(status='RETAINED_REPORT_REUSED',metrics=str(record))
+
+
 def stage_case_reports(run,cfg,m,source):
     site=read(cfg['site_config']);tool=site['lab_qc'].get('stager')
     if not tool:return
-    root=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id']
+    root=output_root(cfg)/'qc/analyses'/m['analysis_id']
     mapping=root/'delivery.json'
     runs=sorted({f['run_id'] for f in m['files'] if f['sample_id'] in {s['sample_submitter_id'] for k,s in m['runnable_libraries'].items() if k!='rna'}})
     report=unique(source.glob('*.multiqc_report.html'),'case QC HTML')
     save(mapping,dict(reports=[dict(phase=m['phase'],run_id=r,analysis_id=m['analysis_id'],source=str(report),filename=m['analysis_id']+'_lab_multiqc_report.html') for r in runs]))
-    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',cfg['project_root']],check=True)
+    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',str(output_root(cfg))],check=True)
 
 
 def deliver_aggregate(run_id,cfg):
-    root=Path(cfg['project_root'])/'qc/runs'/run_id;m=read(root/'manifest.json')
+    root=output_root(cfg)/'qc/runs'/run_id;m=read(root/'manifest.json')
     site=read(cfg['site_config']);tool=site['lab_qc'].get('stager')
     if not tool:return dict(status='STAGED_PROJECT_QC',path=str(root))
     phase=m['phase'];report=root/'results'/run_id/(run_id+'.multiqc_report.html')
     mapping=root/'delivery.json';save(mapping,dict(reports=[dict(phase=phase,run_id=run_id,analysis_id='run-level',source=str(report),filename=run_id+'.multiqc_report.html')]))
-    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',cfg['project_root']],check=True)
+    subprocess.run([sys.executable,tool,'--manifest',str(mapping),'--local-root',str(output_root(cfg))],check=True)
     return read(mapping)
 
 
@@ -136,7 +142,7 @@ def aggregate(run_id,cfg,selections=(),assay="auto"):
         from rna_laboratory_qc import aggregate as aggregate_rna
         return aggregate_rna(run_id,cfg,selections)
     selected=dict(x.split('=',1) for x in selections);candidates={sid:[] for sid in expected}
-    for p in (Path(cfg['project_root'])/'qc/analyses').glob('*/metrics.json'):
+    for p in qc_record_paths(cfg,'analyses'):
         entry=read(p)
         if entry.get('status')!='COMPLETE':continue
         for s in entry['samples']:
@@ -159,17 +165,18 @@ def aggregate(run_id,cfg,selections=(),assay="auto"):
     if len(phases)!=1:raise ValueError('Run has ambiguous laboratory phase')
     result['phase']=next(iter(phases))
     result['run_metadata']={run_id:metadata(list(expected.values()))}
-    folder=Path(cfg['project_root'])/'qc/runs'/run_id;folder.mkdir(parents=True,exist_ok=True)
+    folder=output_root(cfg)/'qc/runs'/run_id;folder.mkdir(parents=True,exist_ok=True)
     save(folder/'manifest.json',result);return dict(manifest=str(folder/'manifest.json'),run_directory=str(folder))
 
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain-case','aggregate','deliver-aggregate'])
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['case-input','retain-case','redeliver-case','aggregate','deliver-aggregate'])
     p.add_argument('--run-dir',type=Path);p.add_argument('--config',required=True);p.add_argument('--run-id');p.add_argument('--select',action='append',default=[]);p.add_argument('--allow-missing-fastq',action='store_true');p.add_argument('--assay',choices=['auto','dna','rna'],default='auto')
     a=p.parse_args();cfg=read(a.config)
     if a.action=='aggregate':result=aggregate(a.run_id,cfg,a.select,a.assay)
     elif a.action=='deliver-aggregate':result=deliver_aggregate(a.run_id,cfg)
     elif a.action=='case-input':result=case_input(a.run_dir,cfg,a.allow_missing_fastq)
+    elif a.action=='redeliver-case':result=redeliver_case(a.run_dir,cfg)
     else:result=retain_case(a.run_dir,cfg)
     print(json.dumps(result,indent=2))
 

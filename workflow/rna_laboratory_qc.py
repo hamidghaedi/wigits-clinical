@@ -12,7 +12,7 @@ import subprocess
 import sys
 import zipfile
 
-from fir_data_management import read, save, manifest, state, alignment, unique, project_directory, project_save, copy_project_tree
+from fir_data_management import read, save, manifest, state, alignment, unique, project_directory, project_save, copy_project_tree,output_root,qc_record,qc_record_paths,relocate_qc
 from case_laboratory_qc import metadata
 import prepare_native_manifest as intake
 from rseqc_qc import MODULES, allowance
@@ -56,7 +56,7 @@ def case_input(run,cfg,historical=False):
     lib=m['runnable_libraries']['rna'];sid=lib['sample_submitter_id']
     bam,bai=alignment(run,lib,m['case_id']);files=[f for f in m['files'] if f['sample_id']==sid]
     acquisition=unique(sorted({f['run_id'] for f in files}),'RNA acquisition run')
-    prior_root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id']
+    prior_root=qc_record(cfg,'rna_analyses',m['analysis_id']).parent
     prior=read(prior_root/'metrics.json') if (prior_root/'metrics.json').is_file() else {}
     prior_valid=prior.get('status')=='COMPLETE' and prior.get('analysis_id')==m['analysis_id']
     prior_raw=prior_valid and any((prior_root/'report/qc').glob(sid+'_*.fastp.json'))
@@ -121,16 +121,16 @@ def stage(data,report,cfg,analysis):
     requests=[dict(phase=data['phase'],run_id=r,analysis_id=analysis,source=str(report),
         filename=(analysis+'_rna_lab_multiqc_report.html' if data['scope']=='case' else r+'.rna.laboratory.multiqc_report.html'))
         for r in sorted({s['acquisition_run_id'] for s in data['samples']})]
-    path=report.parent/'rna_delivery.json';project_save(path,dict(reports=requests),cfg['project_root'])
-    subprocess.run([sys.executable,tool,'--manifest',str(path),'--local-root',cfg['project_root']],check=True)
+    path=report.parent/'rna_delivery.json';project_save(path,dict(reports=requests),output_root(cfg))
+    subprocess.run([sys.executable,tool,'--manifest',str(path),'--local-root',str(output_root(cfg))],check=True)
 
 
 def retain(run,cfg):
     run=Path(run);m=manifest(run);data=read(state(run)/'rna_qc_manifest.json')
     source=run/'stages/rna_qc/results'/m['case_id']
     if not (source/'_SUCCESS').is_file():raise ValueError('RNA report/metrics have not completed')
-    root=Path(cfg['project_root'])/'qc/rna_analyses'/m['analysis_id'];project_directory(root,cfg['project_root'])
-    copy_project_tree(source,root/'report',cfg['project_root'])
+    root=output_root(cfg)/'qc/rna_analyses'/m['analysis_id'];project_directory(root,output_root(cfg))
+    copy_project_tree(source,root/'report',output_root(cfg))
     samples=[]
     for s in data['samples']:
         row=dict(s);row['metrics_directory']=str(root/'report/qc');samples.append(row)
@@ -145,7 +145,8 @@ def retain(run,cfg):
 def redeliver(run,cfg):
     """Retry publication from retained products, never the RNA analysis."""
     run=Path(run);m=manifest(run);receipt=read(state(run)/'rna_qc_retained.json')
-    record=read(receipt['metrics']);report=Path(receipt['metrics']).parent/'report'
+    metrics=relocate_qc(cfg,'rna_analyses',m['analysis_id'],receipt['metrics']);record=read(metrics);report=metrics.parent/'report'
+    save(state(run)/'rna_qc_retained.json',dict(receipt,metrics=str(metrics)))
     data=dict(record,scope='case')
     stage(data,unique(report.glob('*.multiqc_report.html'),'retained RNA report'),cfg,m['analysis_id'])
     return dict(status='RETAINED_REPORT_REUSED',analysis_id=m['analysis_id'])
@@ -156,7 +157,7 @@ def aggregate(run_id,cfg,selections=()):
     expected={r['sample_submitter_id']:r for r in labs if r['_run_id']==run_id and r['analyte_type'].upper()=='RNA'}
     if not expected:raise ValueError('No RNA libraries in original laboratory manifest for '+run_id)
     selected=dict(v.split('=',1) for v in selections);candidates={sid:[] for sid in expected}
-    for path in (Path(cfg['project_root'])/'qc/rna_analyses').glob('*/metrics.json'):
+    for path in qc_record_paths(cfg,'rna_analyses'):
         record=read(path)
         if record.get('status')!='COMPLETE':continue
         for s in record['samples']:
@@ -176,7 +177,7 @@ def aggregate(run_id,cfg,selections=()):
         phase=unique(sorted({r['phase'] for r in expected.values()}),'RNA phase'),
         run_metadata={run_id:metadata(list(expected.values()))},original_laboratory_sources=sources,
         logo=site['lab_qc']['logo'],css=site['lab_qc']['css'])
-    path=Path(cfg['project_root'])/'qc/runs'/run_id/'rna_manifest.json';save(path,data)
+    path=output_root(cfg)/'qc/runs'/run_id/'rna_manifest.json';save(path,data)
     return dict(assay='rna',manifest=str(path),run_directory=str(path.parent/'rna'))
 
 
@@ -279,7 +280,7 @@ def main():
     elif a.action=='redeliver':print(json.dumps(redeliver(a.run_dir,read(a.config))))
     elif a.action=='aggregate':print(json.dumps(aggregate(a.run,read(a.config),a.select)))
     else:
-        cfg=read(a.config);root=Path(cfg['project_root'])/'qc/runs'/a.run
+        cfg=read(a.config);root=output_root(cfg)/'qc/runs'/a.run
         m=read(root/'rna_manifest.json');stage(m,root/'rna/results'/a.run/(a.run+'.multiqc_report.html'),cfg,'run-level')
 
 

@@ -28,6 +28,46 @@ def save(path, data):
     temp=path.with_name(path.name+'.writing');temp.write_text(json.dumps(data,indent=2)+'\n');os.replace(temp,path)
 def now(): return datetime.now(timezone.utc).isoformat()
 
+def output_root(cfg):
+    """Writable runtime products are separate from persistent source/resources."""
+    root=Path(cfg.get('output_root',cfg['project_root']))
+    resolved=root.resolve()
+    if not any(resolved==Path(cfg[k]).resolve() or resolved.is_relative_to(Path(cfg[k]).resolve()) for k in ('project_root','scratch_root') if k in cfg):
+        raise ValueError('Output root is outside configured worker storage: '+str(root))
+    return root
+
+
+def qc_record_paths(cfg,kind):
+    # Explicit output root wins for the same analysis; never select by timestamp.
+    roots=[output_root(cfg)/'qc'/kind,Path(cfg['project_root'])/'qc'/kind]
+    found={}
+    for root in roots:
+        for path in sorted(root.glob('*/metrics.json')):found.setdefault(path.parent.name,path)
+    return list(found.values())
+
+
+def qc_record(cfg,kind,analysis):
+    return next((p for p in qc_record_paths(cfg,kind) if p.parent.name==analysis),output_root(cfg)/'qc'/kind/analysis/'metrics.json')
+
+
+def relocate_qc(cfg,kind,analysis,source_path=None):
+    """Reuse a completed legacy cache without writing back to its old directory."""
+    source=Path(source_path) if source_path else qc_record(cfg,kind,analysis);target=output_root(cfg)/'qc'/kind/analysis
+    if source.parent.resolve()==target.resolve():return source
+    record=read(source)
+    if record.get('status')!='COMPLETE':raise ValueError('Legacy QC is not complete: '+str(source))
+    copy_project_tree(source.parent,target,output_root(cfg))
+    old=source.parent.resolve()
+    def rebound(value):
+        if isinstance(value,dict):return {k:rebound(v) for k,v in value.items()}
+        if isinstance(value,list):return [rebound(v) for v in value]
+        if isinstance(value,str) and value.startswith('/'):
+            path=Path(value).resolve()
+            if path==old or path.is_relative_to(old):return str(target/path.relative_to(old))
+        return value
+    project_save(target/'metrics.json',rebound(record),output_root(cfg))
+    return target/'metrics.json'
+
 def project_directory(path, project_root):
     """Keep destination group inheritance; source directory modes are not portable."""
     root=Path(project_root).resolve();path=Path(path).resolve()
@@ -240,8 +280,8 @@ def retire_inputs(run,cfg,apply=False):
 
 def retained_directory(run,cfg):
     run=Path(run);m=manifest(run)
-    if not cfg.get('deliverables_root'):return Path(cfg['project_root'])/'retained'/m['analysis_id']
-    root=inside(cfg['deliverables_root'],cfg['project_root'])
+    if not cfg.get('deliverables_root'):return output_root(cfg)/'retained'/m['analysis_id']
+    root=inside(cfg['deliverables_root'],output_root(cfg))
     tumor=m['runnable_libraries']['tumor']['sample_submitter_id']
     runs={f['run_id'] for f in m['files'] if f['sample_id']==tumor}
     if len(runs)!=1:raise ValueError('Deliverables need one explicit tumour acquisition run')
@@ -263,7 +303,7 @@ def early_cleanup(run,cfg,apply=False):
     run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
     require_rna_qc(run,cfg)
     cp=read(state(run)/'checkpoint.json');case=manifest(run)
-    qc=read(Path(cfg['project_root'])/'qc/analyses'/case['analysis_id']/'metrics.json')
+    qc=read(qc_record(cfg,'analyses',case['analysis_id']))
     if qc['status']!='COMPLETE' or qc['analysis_id']!=case['analysis_id']:raise ValueError('Per-case metrics are not retained')
     if not (state(run)/'alignment_completed.json').is_file():raise ValueError('Alignment stage has not finished')
     fastqs=consumed_fastqs(run,cfg)
@@ -283,7 +323,7 @@ def retain_compact(run,cfg):
         # Keep the entire compact result set, not a report-only whitelist. Large
         # alignment files have their own explicit nearline/RC2 custody route.
         def omit(folder,names):return [n for n in names if n in ('work','.nextflow') or ((Path(folder)/n).is_symlink() and (Path(folder)/n).is_dir()) or n.endswith(('.bam','.bai','.cram','.crai'))]
-        copy_project_tree(source,dest/name,cfg['project_root'],ignore=omit)
+        copy_project_tree(source,dest/name,output_root(cfg),ignore=omit)
     return str(dest)
 
 

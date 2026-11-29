@@ -21,7 +21,7 @@ import math
 from pathlib import Path
 
 
-POLICY = 'input-v5'
+POLICY = 'input-v6'
 
 
 # Conservative envelopes from completed native RNA tasks; see RNA_RESOURCE_SIZING.md.
@@ -31,8 +31,8 @@ RNA_RESOURCES = {
         memory_base=96, memory_per_gib=0.5, time_floor=2, hours_per_gib=0.042,
         time_multiplier=2, additional_hours=0.5, time_round_hours=1),
     'SAMTOOLS_SORT': dict(cpus=64, basis='task_unsorted_BAM_bytes', memory_floor=80,
-        memory_base=80, memory_per_gib=0, time_floor=2, hours_per_gib=0.0016,
-        time_multiplier=2, additional_hours=0.5, time_round_hours=1),
+        memory_base=48, memory_per_gib=0.0625, time_floor=8, hours_per_gib=0.004,
+        time_multiplier=2, additional_hours=2, time_round_hours=2),
     'GATK4_MARKDUPLICATES': dict(cpus=8, basis='all_task_sorted_BAM_bytes', memory_floor=128,
         memory_base=96, memory_per_gib=0.125, time_floor=12, hours_per_gib=0.060,
         time_multiplier=2, additional_hours=1, time_round_hours=2),
@@ -53,11 +53,14 @@ def rna_allocation(stage, input_bytes):
     hours = rounding * math.ceil(max(spec['time_floor'], spec['time_multiplier'] * spec['hours_per_gib'] * gib + spec['additional_hours']) / rounding)
     if memory > 768 or hours > 336:
         raise ValueError('RNA workload exceeds the eligible resource envelope')
-    return dict(cpus=spec['cpus'], memory_gb=memory, time_hours=hours,
+    result=dict(cpus=spec['cpus'], memory_gb=memory, time_hours=hours,
                 input_bytes=input_bytes, workload_basis=spec['basis'])
+    if stage=='SAMTOOLS_SORT':
+        result.update(sort_mib_per_thread=math.floor(memory*1024*0.70/spec['cpus']),local_disk_gib=math.ceil(0.30*gib+16))
+    return result
 
 
-def render_rna_config():
+def render_rna_config(stages=None):
     """Native module names/variables; evaluate sizes after preceding tools finish."""
     inputs = {
         'STAR_ALIGN': '[reads_fwds, reads_revs].flatten()',
@@ -65,8 +68,9 @@ def render_rna_config():
         'GATK4_MARKDUPLICATES': '(bam instanceof Collection ? bam : [bam])',
         'ISOFOX': '(aln instanceof Collection ? aln : [aln])',
     }
-    lines = ['// RNA input-v5: task-local sizes; 2x elapsed allowance plus startup.', 'process {']
+    lines = ['// RNA input-v6: task-local sizes; input-sized sort buffers and I/O allowance.', 'process {']
     for stage, spec in RNA_RESOURCES.items():
+        if stages is not None and stage not in stages:continue
         scope = 'ISOFOX_QUANTIFICATION' if stage == 'ISOFOX' else 'READ_ALIGNMENT_RNA'
         lines.extend([f"    withName: '.*:{scope}:{stage}' {{", f"        cpus = {spec['cpus']}"])
         size = f"def gib = {inputs[stage]}.collect {{ it.size() as double }}.sum() / 1073741824.0; "
@@ -75,6 +79,8 @@ def render_rna_config():
         for directive, expression, ceiling, unit in [('memory', memory, 768, 'GB'), ('time', hours, 336, 'h')]:
             lines.append(f"        {directive} = {{ {size}def request = {expression}; "
                          f"if (request > {ceiling}) throw new IllegalArgumentException('RNA {directive} exceeds eligible limit'); request.{unit} }}")
+        if stage=='SAMTOOLS_SORT':
+            lines.append('        ext.args = { "-m ${Math.floor(task.memory.toBytes() * 0.70d / 1048576d / task.cpus).toLong()}M" }')
         lines.append('    }')
     return '\n'.join(lines + ['}']) + '\n'
 
@@ -158,7 +164,7 @@ def redux_plan(libraries):
 
 
 def render_config(resources, redux, completed_cpus=None):
-    lines = ['// input-v5: task-local RNA resources; unchanged input-v4 DNA policies.',
+    lines = ['// input-v6: task-local RNA resources; unchanged input-v4 DNA policies.',
              'process {', '    resourceLimits = [cpus: 64, memory: 768.GB, time: 14.d]']
     for name, v in resources.items():
         if v.get('dynamic'):

@@ -18,8 +18,8 @@ class RnaResourceTests(unittest.TestCase):
 
     def test_rna_steps_use_different_actual_workloads(self):
         self.assertEqual(m.rna_allocation('STAR_ALIGN', 63*GIB)['time_hours'],6)
-        self.assertEqual(m.rna_allocation('SAMTOOLS_SORT', 1633*GIB)['time_hours'],6)
-        self.assertEqual(m.rna_allocation('SAMTOOLS_SORT', 1633*GIB)['memory_gb'],80)
+        self.assertEqual(m.rna_allocation('SAMTOOLS_SORT', 1633*GIB)['time_hours'],16)
+        self.assertEqual(m.rna_allocation('SAMTOOLS_SORT', 1633*GIB)['memory_gb'],160)
         self.assertEqual(m.rna_allocation('ISOFOX', 299*GIB)['memory_gb'],176)
 
     def test_invalid_or_excessive_size_is_not_silently_clamped(self):
@@ -45,7 +45,18 @@ class RnaResourceTests(unittest.TestCase):
         rows=[dict(role=r,sample_id=r,read_pairs=None,input_bytes=80*GIB) for r in ['tumor','normal']]
         config=m.render_config(m.plan(rows),m.redux_plan(rows))
         self.assertNotIn('reads_fwds',config)
-        self.assertNotIn('RNA input-v5',config)
+        self.assertNotIn('RNA input-v6',config)
+
+    def test_narval_sort_uses_measured_bam_and_allocated_memory(self):
+        request=m.rna_allocation('SAMTOOLS_SORT',1106885934258)
+        self.assertEqual([request[k] for k in ('cpus','memory_gb','time_hours','sort_mib_per_thread','local_disk_gib')],[64,128,12,1433,326])
+        larger=m.rna_allocation('SAMTOOLS_SORT',2374*GIB)
+        self.assertGreater(larger['memory_gb'],request['memory_gb'])
+        self.assertGreater(larger['time_hours'],request['time_hours'])
+        self.assertGreater(larger['local_disk_gib'],request['local_disk_gib'])
+
+    def test_recovery_sort_resources_are_generated_from_the_same_policy(self):
+        self.assertEqual((ROOT/'workflow/conf/rna_sort_resources.config').read_text(),m.render_rna_config(['SAMTOOLS_SORT']))
 
     def test_completed_measurements_fit_the_recorded_envelope(self):
         # Rounded, de-identified observed envelopes, not patient fixtures.
