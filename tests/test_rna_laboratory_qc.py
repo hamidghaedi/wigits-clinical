@@ -5,6 +5,7 @@ import tempfile
 import os
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workflow'))
 import rna_laboratory_qc as rna
@@ -12,6 +13,34 @@ import fir_data_management as dm
 
 
 class RnaQcTests(unittest.TestCase):
+    def test_completed_rna_delivery_retries_without_metric_generation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);run=root/'run';project=root/'project';report=project/'qc/rna_analyses/A1/report'
+            dm.save(run/'package/case_manifest.json',dict(case_id='KQ0001',analysis_id='A1'))
+            report.mkdir(parents=True);(report/'KQ0001.multiqc_report.html').write_text('existing report')
+            metrics=report.parent/'metrics.json'
+            dm.save(metrics,dict(status='COMPLETE',phase='Phase_1',samples=[dict(acquisition_run_id='RUN_R')]))
+            dm.save(dm.state(run)/'rna_qc_retained.json',dict(status='COMPLETE',metrics=str(metrics)))
+            site=root/'site.json';dm.save(site,dict(lab_qc=dict(stager='stager.pyz')))
+            cfg=dict(project_root=str(project),site_config=str(site))
+            before=(report/'KQ0001.multiqc_report.html').stat()
+            with patch.object(rna.subprocess,'run') as execute:
+                rna.redeliver(run,cfg);rna.redeliver(run,cfg)
+            self.assertEqual(execute.call_count,2)
+            self.assertEqual(dm.read(report/'rna_delivery.json')['reports'][0]['run_id'],'RUN_R')
+            self.assertTrue(report.stat().st_mode & 0o2000)
+            self.assertEqual((report/'KQ0001.multiqc_report.html').stat().st_mtime_ns,before.st_mtime_ns)
+
+    def test_current_shell_entry_replays_delivery_only(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);fake=root/'fake-python'
+            fake.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$CALL_LOG"\nexit 0\n');fake.chmod(0o700)
+            env=dict(os.environ,WIGITS_QC_PYTHON=str(fake),WIGITS_WORKFLOW_DIR=str(Path(rna.__file__).parent),CALL_LOG=str(root/'calls'))
+            subprocess.run(['bash',str(Path(rna.__file__).with_name('run_case_rna_qc.sh')),'absent-run','policy.json'],env=env,check=True)
+            calls=(root/'calls').read_text().splitlines()
+            self.assertEqual(len(calls),2);self.assertIn('is-current',calls[0]);self.assertIn('redeliver',calls[1])
+
     def test_raw_read_pairs_and_base_weighted_q30(self):
         with tempfile.TemporaryDirectory() as tmp:
             files=[]

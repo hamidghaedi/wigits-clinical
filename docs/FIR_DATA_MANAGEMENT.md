@@ -255,3 +255,13 @@ No new acceptance cutoff is introduced. The old Phase1 report's Picard
 MarkDuplicates/GC-bias/per-cycle diagnostics are not mislabelled as BAMTOOLS or
 raw fastp results; source-specific methods remain explicit. Instrument PF,
 occupancy and undetermined reads need the sequencer/demultiplexing outputs.
+
+## Project permissions and storage retries
+
+`native-intake/v1.6.1` keeps destination project group and setgid on retained
+directories instead of importing scratch directory modes. Existing wrong-group
+files are repaired only within selected retention destinations. A group quota
+report showing free space does not establish that a personal-group file can be
+written. The ordinary storage retry reuses completed QC and retries RNA report
+delivery from retained products; no separate case-specific recovery script is
+required. See [the correction](releases/native-intake-v1.6.1.md).

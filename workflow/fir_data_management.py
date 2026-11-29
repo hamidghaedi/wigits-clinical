@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -25,6 +26,42 @@ def save(path, data):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
     temp=path.with_name(path.name+'.writing');temp.write_text(json.dumps(data,indent=2)+'\n');os.replace(temp,path)
 def now(): return datetime.now(timezone.utc).isoformat()
+
+def project_directory(path, project_root):
+    """Keep destination group inheritance; source directory modes are not portable."""
+    root=Path(project_root).resolve();path=Path(path).resolve()
+    relative=path.relative_to(root);root.mkdir(parents=True,exist_ok=True);gid=root.stat().st_gid
+    for directory in (root, *(root/Path(*relative.parts[:i]) for i in range(1,len(relative.parts)+1))):
+        directory.mkdir(exist_ok=True)
+        if directory.stat().st_gid!=gid:os.chown(directory,-1,gid)
+        directory.chmod(stat.S_IMODE(directory.stat().st_mode)|stat.S_ISGID)
+    return path
+
+
+def project_save(path, data, project_root):
+    path=Path(path);project_directory(path.parent,project_root)
+    # A failed earlier write may have left an empty file in the personal group.
+    gid=Path(project_root).stat().st_gid
+    for target in (path,path.with_name(path.name+'.writing')):
+        if target.exists() and target.stat().st_gid!=gid:os.chown(target,-1,gid)
+    save(path,data)
+
+
+def copy_project_tree(source, destination, project_root, ignore=None):
+    """Copy retained files without copying scratch directory modes onto project."""
+    source=Path(source);destination=project_directory(destination,project_root)
+    entries=list(source.iterdir());omitted=set(ignore(str(source),[p.name for p in entries]) if ignore else ())
+    for entry in entries:
+        if entry.name in omitted:continue
+        target=destination/entry.name
+        if entry.is_dir():
+            copy_project_tree(entry,target,project_root,ignore)
+        else:
+            if target.exists() and target.stat().st_gid!=destination.stat().st_gid:
+                os.chown(target,-1,destination.stat().st_gid)
+            shutil.copy2(entry,target)
+    return str(destination)
+
 def inside(path, root):
     p=Path(path).resolve();root=Path(root).resolve()
     if p==root or not p.is_relative_to(root):raise ValueError('Path outside configured tree: '+str(path))
@@ -215,7 +252,7 @@ def retain_compact(run,cfg):
         # Keep the entire compact result set, not a report-only whitelist. Large
         # alignment files have their own explicit nearline/RC2 custody route.
         def omit(folder,names):return [n for n in names if n in ('work','.nextflow') or ((Path(folder)/n).is_symlink() and (Path(folder)/n).is_dir()) or n.endswith(('.bam','.bai','.cram','.crai'))]
-        shutil.copytree(source,dest/name,dirs_exist_ok=True,ignore=omit)
+        copy_project_tree(source,dest/name,cfg['project_root'],ignore=omit)
     return str(dest)
 
 

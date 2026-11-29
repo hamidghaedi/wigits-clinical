@@ -144,3 +144,7 @@ Owner direction adds the seven documented nf-core/rnaseq RSeQC modules through
 `native-intake/v1.6.0` / `codex/rseqc-rna-qc`, on the v1.5.0 minimum-QC base.
 No native caller/reference/selection or MOHCCN threshold change. See
 [component release](docs/releases/native-intake-v1.6.0.md).
+
+`native-intake/v1.6.1` corrects project group/setgid retention and retries RNA
+report delivery from current retained metrics; scientific resources are unchanged.
+See [release notes](docs/releases/native-intake-v1.6.1.md).

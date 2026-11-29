@@ -15,7 +15,7 @@ import shutil
 import subprocess
 import sys
 
-from fir_data_management import read,save,manifest,state,alignment,unique
+from fir_data_management import read,save,manifest,state,alignment,unique,project_directory,copy_project_tree
 import prepare_native_manifest as intake
 
 
@@ -30,7 +30,7 @@ def metadata(libraries):
 
 def case_input(run,cfg,allow_missing_fastq=False):
     run=Path(run).resolve();m=manifest(run);site=read(cfg['site_config']);samples=[]
-    root=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id'];root.mkdir(parents=True,exist_ok=True)
+    root=project_directory(Path(cfg['project_root'])/'qc/analyses'/m['analysis_id'],cfg['project_root'])
     for kind,lib in m['runnable_libraries'].items():
         if kind=='rna':continue
         sid=lib['sample_submitter_id'];bam,bai=alignment(run,lib,m['case_id']);fq=[]
@@ -72,7 +72,7 @@ def retain_case(run,cfg):
     source=run/'stages/lab_qc/results'/m['case_id']
     if not (source/'_SUCCESS').is_file():raise ValueError('Per-case QC has not completed')
     dest=Path(cfg['project_root'])/'qc/analyses'/m['analysis_id']
-    shutil.copytree(source,dest/'report',dirs_exist_ok=True)
+    copy_project_tree(source,dest/'report',cfg['project_root'])
     samples=[]
     for s in data['samples']:
         row=dict(s);sid=s['sample_id'];root=dest/'libraries'/sid;root.mkdir(parents=True,exist_ok=True)

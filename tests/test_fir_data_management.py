@@ -2,6 +2,7 @@ import csv
 import json
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,30 @@ class StorageTests(unittest.TestCase):
         self.assertTrue(all(Path(r['filepath']).exists() for r in rows))
         p=self.run/'results/KQ0001/alignments/KQ0001-DNA/KQ0001-DNA.redux.bqr.tsv';p.unlink()
         with self.assertRaisesRegex(ValueError,'sidecar'):dm.checkpoint(self.run,self.cfg)
+
+    def test_project_copy_keeps_inheritance_on_existing_and_new_directories(self):
+        source=self.root/'copy_source';(source/'nested').mkdir(parents=True)
+        (source/'nested/file.txt').write_text('retained');source.chmod(0o750);(source/'nested').chmod(0o750)
+        dest=self.root/'project/retained';dest.mkdir();dest.chmod(0o750)
+        dm.copy_project_tree(source,dest,self.cfg['project_root'])
+        for directory in (dest,dest/'nested'):
+            self.assertTrue(directory.stat().st_mode & stat.S_ISGID)
+            self.assertEqual(directory.stat().st_gid,Path(self.cfg['project_root']).stat().st_gid)
+        self.assertEqual((dest/'nested/file.txt').read_text(),'retained')
+        # The same operation on retry must not remove setgid again.
+        dm.copy_project_tree(source,dest,self.cfg['project_root'])
+        self.assertTrue(dest.stat().st_mode & stat.S_ISGID)
+        self.assertFalse(source.stat().st_mode & stat.S_ISGID)
+
+    def test_project_copy_preserves_bulk_exclusions(self):
+        self.cfg['deliverables_root']=str(self.root/'project/deliverables')
+        dest=Path(dm.retain_compact(self.run,self.cfg))
+        self.assertFalse(list(dest.rglob('*.bam')))
+        self.assertTrue((dest/'package/case_manifest.json').is_file())
+        self.assertTrue((dest/'package').stat().st_mode & stat.S_ISGID)
+
+    def test_project_directory_rejects_paths_outside_configured_project(self):
+        with self.assertRaises(ValueError):dm.project_directory(self.root/'outside',self.cfg['project_root'])
 
     def test_early_cleanup_deletes_only_closed_stage_and_raw_replicas(self):
         before=[p.read_bytes() for p in (self.run/'results').rglob('*.bam')]

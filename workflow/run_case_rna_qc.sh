@@ -4,7 +4,10 @@ set -euo pipefail
 here="${WIGITS_WORKFLOW_DIR:?Bind published workflow}"
 run="${1:?case run}";policy="${2:?worker policy}";shift 2
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
-if "$py" "$here/rna_laboratory_qc.py" is-current --run-dir "$run" --config "$policy"; then exit 0;fi
+if "$py" "$here/rna_laboratory_qc.py" is-current --run-dir "$run" --config "$policy"; then
+  "$py" "$here/rna_laboratory_qc.py" redeliver --run-dir "$run" --config "$policy"
+  exit 0
+fi
 description="$($py "$here/rna_laboratory_qc.py" case-input --run-dir "$run" --config "$policy" "$@")"
 status="$(printf '%s' "$description" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["status"])')"
 [[ "$status" != NOT_APPLICABLE ]] || exit 0
