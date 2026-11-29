@@ -9,10 +9,11 @@ module load nextflow/26.04.4
 set -u
 repo=$(readlink -f "${1:?repository required}")
 out=$(readlink -m "${2:?new output directory required}")
+recovery="${3:-}"
 mkdir -p "$out"
-python3 - "$repo" "$out" <<'PY'
-import importlib.util,json,pathlib,sys
-repo,out=map(pathlib.Path,sys.argv[1:]);inputs=out/'inputs';inputs.mkdir(exist_ok=False)
+python3 - "$repo" "$out" "$recovery" <<'PY'
+import importlib.util,json,pathlib,sys,math
+repo,out=map(pathlib.Path,sys.argv[1:3]);recovery=sys.argv[3];inputs=out/'inputs';inputs.mkdir(exist_ok=False)
 spec=importlib.util.spec_from_file_location('res',repo/'workflow/build_input_resources.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 expected={}
@@ -22,13 +23,19 @@ for sample,sizes in [('S',[6,100,40,50]),('L',[63,1633,167,299])]:
     (inputs/(sample+'.bai')).write_bytes(b'x')
     for stage,gib in zip(m.RNA_RESOURCES,sizes):
         expected[sample+'.'+stage+'.tsv']=m.rna_allocation(stage,int(gib*1024**3))
+        if recovery and stage=='SAMTOOLS_SORT':expected[sample+'.'+stage+'.tsv']['time_hours']=max(8,math.ceil(2*0.004*gib+1))
 (out/'expected.json').write_text(json.dumps(expected,indent=2)+'\n')
 (out/'rna.config').write_text(m.render_rna_config())
 (out/'canary.config').write_text("process.executor='local'\nprocess.maxForks=1\nexecutor.cpus=128\nexecutor.memory=1024.GB\n")
 PY
 cd "$out"
 export NXF_OPTS='-Xms1g -Xmx4g' NXF_ANSI_LOG=false
-nextflow run "$repo/tests/test_rna_resource_config.nf" -c "$out/rna.config" -c "$out/canary.config" \
+recovery_args=()
+if [[ -n "$recovery" ]]; then
+  export WIGITS_RECOVERY_WORKFLOW="$repo/workflow"
+  recovery_args=(-c "$recovery")
+fi
+nextflow run "$repo/tests/test_rna_resource_config.nf" -c "$out/rna.config" -c "$out/canary.config" "${recovery_args[@]}" \
     --inputs "$out/inputs" --outdir "$out/results" -work-dir "$out/work" > "$out/nextflow.log" 2>&1
 python3 - "$out" <<'PY'
 import json,pathlib,sys

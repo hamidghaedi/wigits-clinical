@@ -22,7 +22,7 @@ while (($#)); do
         --blood-ch) blood_ch=true; shift ;;
         --resume) resume=true; shift ;;
         -h|--help)
-            echo 'Usage: run_native_fir.sh --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
+            echo 'Usage: run_native_fir.sh [--task-config recovery.config with --resume] --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
             echo 'Or: run_native_fir.sh --entry neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
             exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -51,6 +51,9 @@ case "$entry" in
         fi ;;
     *) echo "Unknown entry: $entry" >&2; exit 2 ;;
 esac
+if [[ -n "$task_config" && ( "$entry" != native || "$resume" != true ) ]]; then
+    echo '--task-config requires a native --resume' >&2;exit 2
+fi
 case "$controller" in slurm|login) ;; *) echo 'Controller must be slurm or login' >&2; exit 2 ;; esac
 if [[ "$controller" == login ]]; then
     [[ "$entry" == native && -z "${dependency:-${SBATCH_DEPENDENCY:-}}" && -z "${SLURM_JOB_ID:-}" ]] || {
