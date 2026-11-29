@@ -24,3 +24,11 @@ scientific code, BAM custody gates and QC methods remain unchanged. The same
 owner launcher/entries are used; no case-specific operational helper is added.
 Running jobs retain their original v1.6.1 binding. KQ0113 remains outside archive
 and cleanup scope. A component delivery is not target archival success.
+
+Validation:277 unit tests pass (3 existing skips), including unchanged-file
+reuse, failed partial-copy preservation, existing-object rejection, atomic JSON
+write failure and destination-symlink handling. Shared-project Slurm12517806
+completed0:0 in29seconds on pushed fd472af: real project group inheritance,
+unchanged inode reuse, changed-file inode replacement and source preservation.
+Only synthetic bytes were used. No patient archive ran under this version
+during these tests. Existing v1.6.1 jobs and their source remain untouched.
