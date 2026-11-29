@@ -75,6 +75,23 @@ class MonitoringTests(unittest.TestCase):
         self.assertEqual((self.root/'runs/SYNTHETIC/state/controller_login_exit.txt').read_text(),'7\n')
         self.assertIn('-with-tower',(self.root/'capture').read_text())
 
+    def test_task_config_resume_preserves_package_and_reaches_native_command(self):
+        self.assertEqual(self.launch().returncode,0)
+        package=self.root/'runs/SYNTHETIC/package'
+        before=(package/'site.env').read_bytes()
+        config=self.root/'recovery.config';config.write_text('process.withName("ESVEE") { cpus=64 }')
+        result=self.launch('--controller','login','--resume','--task-config',str(config))
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual((package/'site.env').read_bytes(),before)
+        args=(self.root/'capture').read_text().splitlines()
+        self.assertEqual(args[-2:],['-c',str(config)])
+
+    def test_task_config_requires_resume(self):
+        config=self.root/'recovery.config';config.touch()
+        result=self.launch('--task-config',str(config))
+        self.assertNotEqual(result.returncode,0)
+        self.assertFalse((self.root/'capture').exists())
+
     def test_login_controller_cannot_bypass_dependencies(self):
         result=self.launch('--controller','login','--dependency','afterok:123')
         self.assertNotEqual(result.returncode,0)

@@ -10,7 +10,7 @@ image="${1:?existing ESVEE image}";vcf="${2:?small existing raw VCF}";out="${3:?
 source_dir="${4:?published workflow directory}";index="${5:-}"
 jdk=/cvmfs/soft.computecanada.ca/easybuild/software/2023/x86-64-v3/Core/java/17.0.21
 mkdir -p "$out"
-apptainer exec --cleanenv --bind /global --bind "$jdk:/opt/wigits-jdk17:ro" "$image" \
+apptainer exec --cleanenv --bind /global,/cvmfs --bind "$jdk:/opt/wigits-jdk17:ro" "$image" \
   bash -c '
     set -euo pipefail
     source_dir=$1; vcf=$2; out=$3; index=$4
@@ -23,7 +23,7 @@ apptainer exec --cleanenv --bind /global --bind "$jdk:/opt/wigits-jdk17:ro" "$im
     java -Xmx2g -cp "$out/classes:$jar" EsveeGenotypeRuntimeTest "$vcf" > "$out/original-parser.log" 2>&1
     /opt/wigits-jdk17/bin/java -Xmx4g -cp "$out/classes:$jar" EsveeGenotypeRuntimeTest "$vcf" ${index:+"$index"} > "$out/recovery-parser.log" 2>&1
   ' bash "$source_dir" "$vcf" "$out" "$index"
-apptainer exec --cleanenv --bind /global --bind "$jdk:/opt/wigits-jdk17:ro" \
+apptainer exec --cleanenv --bind /global,/cvmfs --bind "$jdk:/opt/wigits-jdk17:ro" \
   --bind "$source_dir/esvee_java17.sh:/usr/local/bin/java:ro" "$image" esvee -Xmx1g -version > "$out/esvee-version.log" 2>&1
 grep -q 'Esvee version 2.0.1' "$out/esvee-version.log"
 grep -q '17.0.21' "$out/recovery-java.txt"
