@@ -49,7 +49,7 @@ sort=next(r for r in rows if ':SAMTOOLS_SORT ' in r['name'])
 assert sort['status']=='COMPLETED',sort
 prefix,suffix=sort['hash'].split('/')
 work=next((out/'work'/prefix).glob(suffix+'*'))
-command=(work/'.command.run').read_text();log=(work/'.command.out').read_text()
+command=(work/'.command.run').read_text();log=(work/'.command.log').read_text()
 assert 'RNA_SORT_CWD='+sys.argv[2]+'/' in log,log
 assert (work/'versions.yml').is_file()
 assert (work/'sorted_test.bam').is_file()
