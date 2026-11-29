@@ -43,6 +43,9 @@ for name,spec in expected.items():
     found=list(map(int,(out/'results'/name).read_text().split()))
     wanted=[spec[k] for k in ['cpus','memory_gb','time_hours']]
     assert found==wanted,(name,found,wanted)
+    if name.endswith('.SAMTOOLS_SORT.tsv'):
+        args=(out/'results'/name.replace('.SAMTOOLS_SORT.tsv','.sort_args.txt')).read_text().strip()
+        assert args=='-m '+str(spec['sort_mib_per_thread'])+'M',(args,spec)
     observed[name]=found
 (out/'completion.json').write_text(json.dumps(dict(status='PASS',scope='metadata-only task directive resolution under Slurm',observed=observed),indent=2)+'\n')
 for p in (out/'inputs').iterdir():p.unlink()  # Only this canary's sparse synthetic files.
