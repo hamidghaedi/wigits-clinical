@@ -24,7 +24,7 @@ apptainer exec --cleanenv --bind /global --bind "$jdk:/opt/wigits-jdk17:ro" "$im
     /opt/wigits-jdk17/bin/java -Xmx4g -cp "$out/classes:$jar" EsveeGenotypeRuntimeTest "$vcf" ${index:+"$index"} > "$out/recovery-parser.log" 2>&1
   ' bash "$source_dir" "$vcf" "$out" "$index"
 apptainer exec --cleanenv --bind /global --bind "$jdk:/opt/wigits-jdk17:ro" \
-  --bind "$source_dir/esvee_java17.sh:/usr/local/bin/esvee:ro" "$image" esvee -Xmx1g -version > "$out/esvee-version.log" 2>&1
+  --bind "$source_dir/esvee_java17.sh:/usr/local/bin/java:ro" "$image" esvee -Xmx1g -version > "$out/esvee-version.log" 2>&1
 grep -q 'Esvee version 2.0.1' "$out/esvee-version.log"
 grep -q '17.0.21' "$out/recovery-java.txt"
 printf '%s\n' PASS > "$out/_SUCCESS"
