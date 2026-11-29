@@ -2,12 +2,13 @@
 # Owner-operated submission of a prepared original-FASTQ native case.
 set -euo pipefail
 manifest= config= controller_time= dependency= blood_ch=false resume=false
-controller=slurm monitor=false
+controller=slurm monitor=false task_config=
 MONITOR_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 entry=native original_run= recovery_workflow= existing_predictions= existing_export=
 while (($#)); do
     case "$1" in
         --monitor) monitor=true; shift ;;
+        --task-config) task_config="${2:?recovery task config required}"; shift 2 ;;
         --controller) controller="${2:?slurm or login required}"; shift 2 ;;
         --manifest) manifest="${2:?CSV required}"; shift 2 ;;
         --config) config="${2:?site.env required}"; shift 2 ;;
@@ -152,6 +153,13 @@ if [[ -n "${WIGITS_NATIVE_EXTRA_CONFIG:-}" ]]; then
 fi
 if $monitor; then
     native_args+=(-c "$WIGITS_MONITORING_CONFIG" -with-tower -name "mohcc_$(date -u +%Y%m%d_%H%M%S)_${RANDOM}")
+fi
+if [[ -n "$task_config" ]]; then
+    [[ "$entry" == native && "$resume" == true ]] || { echo '--task-config requires a native --resume' >&2;exit 2; }
+    task_config="$(readlink -f "$task_config")"
+    [[ -f "$task_config" ]] || { echo 'Task config missing' >&2;exit 2; }
+    export WIGITS_RECOVERY_WORKFLOW="$MONITOR_SOURCE"
+    native_args+=(-c "$task_config")
 fi
 if [[ "$controller" == login ]]; then
     # Foreground controller: keep this shell in tmux; scientific tasks use Slurm.
