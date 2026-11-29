@@ -21,3 +21,10 @@ Use the same owner-operated `run_data_management.sbatch --existing` entry with
 the new `WIGITS_WORKFLOW_DIR`; keep original run directories and optional recovery
 arguments. KQ0113 remains QC-only and outside archive/cleanup scope. A published
 component and successful source tests do not establish target archival success.
+
+Validation:272 unit tests pass (3 existing skips). Shared-project Slurm test
+12517741 completed0:0 in9seconds against pushed source e7e7bc7. It reproduces
+stripped setgid and personal-group destination files, then repairs both during
+copy/retry. All destination files retain actual project GID6050, distinct from
+primary GID6049; source modes remain unchanged. Only synthetic bytes were read.
+The source fix does not establish successful Fir BAM archival.
