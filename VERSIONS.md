@@ -135,3 +135,6 @@ have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for 
 JDK17 binding for ESVEE2.0.1 and input-sized RNA-sort time through the existing
 monitoring launcher. It preserves the frozen native package and is independent
 of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
+
+Runtime recovery patch `runtime-recovery/v0.5.1` restores the Java shim execute
+permission after actual worker transfer; v0.5.0 runtime/resource behavior remains.

@@ -1,6 +1,6 @@
 # ESVEE runtime recovery with completed-work reuse
 
-`runtime-recovery/v0.5.0` is an explicit recovery launcher/config component on
+`runtime-recovery/v0.5.1` is an explicit recovery launcher/config component on
 the v1.3.2 monitoring entry. It does not replace the issued native workflow or
 the separately deployed v1.6.0 RNA/data-management component.
 
@@ -34,7 +34,7 @@ launcher and explicit `--task-config`; keep the login controller in tmux.
 Set `$mohcc` to the worker project and `$run` to the original analysis directory.
 
 ```bash
-runtime="$mohcc/releases/WiGiTS/runtime-recovery-v0.5.0/workflow"
+runtime="$mohcc/releases/WiGiTS/runtime-recovery-v0.5.1/workflow"
 bash "$runtime/run_native_fir.sh" \
   --manifest "$run/package/samplesheet.csv" \
   --config "$run/package/site.env" \
@@ -52,7 +52,7 @@ source publication and compatibility tests alone do not establish them.
 
 ## Tests
 
--232 unit tests pass,3 existing skips, including unchanged frozen-package bytes,
+-233 unit tests pass,3 existing skips, including unchanged frozen-package bytes,
  task-config forwarding and rejection outside native resume.
 -Slurm12517286 passes0:0 in13s: unchanged ESVEE JAR/version, Java17.0.21,
  all65,061 raw variants/130,122 genotypes, integer roundtrip and native BWA
@@ -70,3 +70,9 @@ source publication and compatibility tests alone do not establish them.
 Private test/transport receipts and bounded original logs are recorded by the
 coordinator. The user operates Narval; no remote patient job is submitted by
 this component's publication. Existing work and cleanup/layout holds remain.
+
+Worker-transfer correction v0.5.1: actual Globus listing on Narval showed the
+shim delivered as0640. The maintained launcher restores its owner execute bit
+before selecting the task config; file contents are unchanged. The integration
+test starts from0640 and verifies successful resume/unchanged bytes. No manual
+chmod or edit inside the container is required.

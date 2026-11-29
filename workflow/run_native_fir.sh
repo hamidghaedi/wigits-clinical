@@ -161,6 +161,7 @@ if [[ -n "$task_config" ]]; then
     [[ "$entry" == native && "$resume" == true ]] || { echo '--task-config requires a native --resume' >&2;exit 2; }
     task_config="$(readlink -f "$task_config")"
     [[ -f "$task_config" ]] || { echo 'Task config missing' >&2;exit 2; }
+    [[ ! -f "$MONITOR_SOURCE/esvee_java17.sh" ]] || chmod u+x "$MONITOR_SOURCE/esvee_java17.sh"
     export WIGITS_RECOVERY_WORKFLOW="$MONITOR_SOURCE"
     native_args+=(-c "$task_config")
 fi

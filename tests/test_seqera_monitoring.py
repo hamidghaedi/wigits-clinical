@@ -86,6 +86,16 @@ class MonitoringTests(unittest.TestCase):
         args=(self.root/'capture').read_text().splitlines()
         self.assertEqual(args[-2:],['-c',str(config)])
 
+    def test_task_config_restores_execute_bit_lost_in_worker_transfer(self):
+        self.assertEqual(self.launch().returncode,0)
+        deployed=self.root/'deployed';deployed.mkdir()
+        launcher=deployed/'run_native_fir.sh';launcher.write_bytes((ROOT/'workflow/run_native_fir.sh').read_bytes())
+        shim=deployed/'esvee_java17.sh';shim.write_bytes((ROOT/'workflow/esvee_java17.sh').read_bytes());shim.chmod(0o640)
+        original=shim.read_bytes();config=self.root/'recovery.config';config.touch()
+        result=subprocess.run(['bash',str(launcher),'--manifest',str(self.manifest),'--config',str(self.site),'--controller','login','--resume','--task-config',str(config)],env=self.env,text=True,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue(os.access(shim,os.X_OK));self.assertEqual(shim.read_bytes(),original)
+
     def test_task_config_requires_resume(self):
         config=self.root/'recovery.config';config.touch()
         result=self.launch('--task-config',str(config))
