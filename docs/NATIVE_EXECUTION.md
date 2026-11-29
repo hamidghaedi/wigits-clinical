@@ -113,3 +113,7 @@ No native or CH task is in either recovery graph. See the
 Do not point an active attempt to new source or overwrite its exports.
 
 For explicitly selected Fir storage-managed packages, see [Fir data management](FIR_DATA_MANAGEMENT.md). Historical packages retain their original route.
+
+Narval offline compute startup uses [v1.3.1](releases/native-intake-v1.3.1.md): NXF_OFFLINE=true and the reusable startup probe. Old packages can resume with that environment exported; no layout or scientific changes.
+
+For optional Tower/Seqera monitoring, see [monitoring commands](SEQERA_MONITORING.md). Narval uses a persistent login controller; all scientific tasks remain on Slurm.

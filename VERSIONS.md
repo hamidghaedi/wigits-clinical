@@ -152,3 +152,13 @@ See [release notes](docs/releases/native-intake-v1.6.1.md).
 `native-intake/v1.6.2` reuses unchanged compact deliverables and atomically
 replaces changed files/project JSON receipts; exact copy paths are reported on
 error. No scientific/QC/resource policy changes. See [release notes](docs/releases/native-intake-v1.6.2.md).
+
+## Explicit native runtime recovery
+
+`runtime-recovery/v0.5.0` on `codex/esvee-depth-recovery` adds an opt-in
+JDK17 binding for ESVEE2.0.1 and input-sized RNA-sort time through the existing
+monitoring launcher. It preserves the frozen native package and is independent
+of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
+
+Runtime recovery patch `runtime-recovery/v0.5.1` restores the Java shim execute
+permission after actual worker transfer; v0.5.0 runtime/resource behavior remains.
