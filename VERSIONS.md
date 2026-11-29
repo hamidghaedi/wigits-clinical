@@ -148,3 +148,7 @@ No native caller/reference/selection or MOHCCN threshold change. See
 `native-intake/v1.6.1` corrects project group/setgid retention and retries RNA
 report delivery from current retained metrics; scientific resources are unchanged.
 See [release notes](docs/releases/native-intake-v1.6.1.md).
+
+`native-intake/v1.6.2` reuses unchanged compact deliverables and atomically
+replaces changed files/project JSON receipts; exact copy paths are reported on
+error. No scientific/QC/resource policy changes. See [release notes](docs/releases/native-intake-v1.6.2.md).

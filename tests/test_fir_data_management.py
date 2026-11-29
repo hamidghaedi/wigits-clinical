@@ -94,6 +94,56 @@ class StorageTests(unittest.TestCase):
     def test_project_directory_rejects_paths_outside_configured_project(self):
         with self.assertRaises(ValueError):dm.project_directory(self.root/'outside',self.cfg['project_root'])
 
+    def test_unchanged_retained_file_is_not_rewritten(self):
+        source=self.root/'source.txt';source.write_text('retained')
+        target=self.root/'project/copy.txt';dm.copy_project_file(source,target)
+        before=target.stat()
+        with patch.object(dm.shutil,'copy2',side_effect=AssertionError('Unnecessary rewrite')):
+            dm.copy_project_file(source,target)
+        self.assertEqual(target.stat().st_ino,before.st_ino)
+        self.assertEqual(target.stat().st_mtime_ns,before.st_mtime_ns)
+
+    def test_partial_copy_failure_preserves_existing_deliverable_and_names_paths(self):
+        source=self.root/'source.txt';source.write_text('complete new data')
+        target=self.root/'project/copy.txt';target.write_text('old data')
+        def fail(src,dst):
+            Path(dst).write_text('partial')
+            raise OSError(122,'Disk quota exceeded')
+        with patch.object(dm.shutil,'copy2',side_effect=fail):
+            with self.assertRaises(OSError) as raised:dm.copy_project_file(source,target)
+        self.assertIn(str(source),str(raised.exception));self.assertIn(str(target),str(raised.exception))
+        self.assertEqual(target.read_text(),'old data')
+        self.assertEqual(source.read_text(),'complete new data')
+        self.assertFalse(list(target.parent.glob('.retained-copy-*')))
+
+    def test_replacement_uses_new_inode_instead_of_truncating_existing_file(self):
+        source=self.root/'source.txt';source.write_text('complete new data')
+        target=self.root/'project/copy.txt';target.write_text('old data');inode=target.stat().st_ino
+        original=dm.shutil.copy2
+        def reject_existing(src,dst):
+            if Path(dst)==target:raise OSError(122,'Existing-object write refused')
+            return original(src,dst)
+        with patch.object(dm.shutil,'copy2',side_effect=reject_existing):dm.copy_project_file(source,target)
+        self.assertEqual(target.read_text(),source.read_text());self.assertNotEqual(target.stat().st_ino,inode)
+
+    def test_project_json_write_failure_preserves_previous_receipt(self):
+        target=self.root/'project/receipt.json';dm.save(target,dict(status='RETAINED'))
+        def fail(data,stream,**kwargs):
+            stream.write('{')
+            raise OSError(122,'Disk quota exceeded')
+        with patch.object(dm.json,'dump',side_effect=fail):
+            with self.assertRaises(OSError):dm.project_save(target,dict(status='NEW'),self.cfg['project_root'])
+        self.assertEqual(dm.read(target),dict(status='RETAINED'))
+        self.assertFalse(list(target.parent.glob('.retained-json-*')))
+
+    def test_existing_destination_link_does_not_modify_external_file(self):
+        source=self.root/'source.txt';source.write_text('retained')
+        outside=self.root/'outside.txt';outside.write_text('external')
+        target=self.root/'project/copy.txt';target.symlink_to(outside)
+        dm.copy_project_file(source,target)
+        self.assertFalse(target.is_symlink());self.assertEqual(target.read_text(),'retained')
+        self.assertEqual(outside.read_text(),'external')
+
     def test_early_cleanup_deletes_only_closed_stage_and_raw_replicas(self):
         before=[p.read_bytes() for p in (self.run/'results').rglob('*.bam')]
         out=dm.early_cleanup(self.run,self.cfg,False);self.assertFalse(out['apply']);self.assertTrue(Path(self.files[0]['destination']).exists())

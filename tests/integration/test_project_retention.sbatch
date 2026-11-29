@@ -19,6 +19,12 @@ with tempfile.TemporaryDirectory() as tmp:
     (source/'nested/log.txt').write_text('synthetic retained log\n')
     dest=root/'deliverables/case/logs'
     dm.copy_project_tree(source,dest,root)
+    before=(dest/'nested/log.txt').stat()
+    dm.copy_project_tree(source,dest,root)
+    assert (dest/'nested/log.txt').stat().st_ino==before.st_ino
+    (source/'nested/log.txt').write_text('updated synthetic retained log\n')
+    dm.copy_project_tree(source,dest,root)
+    assert (dest/'nested/log.txt').stat().st_ino!=before.st_ino
     # Reproduce legacy copytree: mode 0750 loses inherited setgid.
     dest.chmod(0o750)
     failed=dest/'nested/log.txt';os.chown(failed,-1,os.getgid())
@@ -28,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for path in root.rglob('*'):
         assert path.stat().st_gid==gid,(path,path.stat().st_gid,gid)
         if path.is_dir():assert path.stat().st_mode & stat.S_ISGID,path
-    assert failed.read_text()=='synthetic retained log\n'
+    assert failed.read_text()=='updated synthetic retained log\n'
     assert not source.stat().st_mode & stat.S_ISGID
 dm.project_save(root/'result.json',dict(status='PASS',project_gid=gid,primary_gid=os.getgid(),patient_files_read=0),root)
 print((root/'result.json').read_text())

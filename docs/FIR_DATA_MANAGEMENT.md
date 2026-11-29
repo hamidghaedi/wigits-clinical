@@ -265,3 +265,10 @@ report showing free space does not establish that a personal-group file can be
 written. The ordinary storage retry reuses completed QC and retries RNA report
 delivery from retained products; no separate case-specific recovery script is
 required. See [the correction](releases/native-intake-v1.6.1.md).
+
+`native-intake/v1.6.2` further reuses size/mtime-matching retained files and
+replaces changed files atomically. Project JSON receipts also use unique
+temporary files. Failed writes preserve the previous destination and include
+exact copy paths. This is copy safety and reuse, not an established repair for
+intermittent Lustre quota errors. Existing scientific/QC results and running
+jobs remain pinned. Use the same existing-case archive entry for a failed case.

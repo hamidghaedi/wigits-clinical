@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 VERSION = '1.1.0'
@@ -34,17 +35,47 @@ def project_directory(path, project_root):
     for directory in (root, *(root/Path(*relative.parts[:i]) for i in range(1,len(relative.parts)+1))):
         directory.mkdir(exist_ok=True)
         if directory.stat().st_gid!=gid:os.chown(directory,-1,gid)
-        directory.chmod(stat.S_IMODE(directory.stat().st_mode)|stat.S_ISGID)
+        mode=stat.S_IMODE(directory.stat().st_mode)
+        if not mode & stat.S_ISGID:directory.chmod(mode|stat.S_ISGID)
     return path
 
 
 def project_save(path, data, project_root):
     path=Path(path);project_directory(path.parent,project_root)
-    # A failed earlier write may have left an empty file in the personal group.
-    gid=Path(project_root).stat().st_gid
-    for target in (path,path.with_name(path.name+'.writing')):
-        if target.exists() and target.stat().st_gid!=gid:os.chown(target,-1,gid)
-    save(path,data)
+    gid=path.parent.stat().st_gid
+    for previous in (path,path.with_name(path.name+'.writing')):
+        if previous.exists() and not previous.is_symlink() and previous.stat().st_gid!=gid:os.chown(previous,-1,gid)
+    temporary=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,prefix='.retained-json-',delete=False) as f:
+            temporary=Path(f.name)
+            json.dump(data,f,indent=2);f.write('\n')
+        temporary.chmod(stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o640)
+        os.replace(temporary,path)
+    except OSError as error:
+        raise OSError(error.errno,'Project metadata write failed: '+str(error),str(path)) from error
+    finally:
+        if temporary is not None:temporary.unlink(missing_ok=True)
+
+
+def copy_project_file(source, destination):
+    """Reuse a normal copy2 result; replace changed files only after copy succeeds."""
+    source=Path(source);destination=Path(destination);temporary=None
+    try:
+        source_stat=source.stat()
+        if destination.is_file() and not destination.is_symlink():
+            retained=destination.stat()
+            if (source_stat.st_size,source_stat.st_mtime_ns)==(retained.st_size,retained.st_mtime_ns):
+                return str(destination)
+        with tempfile.NamedTemporaryFile(dir=destination.parent,prefix='.retained-copy-',delete=False) as f:
+            temporary=Path(f.name)
+        shutil.copy2(source,temporary)
+        os.replace(temporary,destination)
+        return str(destination)
+    except OSError as error:
+        raise OSError(error.errno,'Retaining '+str(source)+' -> '+str(destination)+': '+str(error),str(destination)) from error
+    finally:
+        if temporary is not None:temporary.unlink(missing_ok=True)
 
 
 def copy_project_tree(source, destination, project_root, ignore=None):
@@ -57,9 +88,9 @@ def copy_project_tree(source, destination, project_root, ignore=None):
         if entry.is_dir():
             copy_project_tree(entry,target,project_root,ignore)
         else:
-            if target.exists() and target.stat().st_gid!=destination.stat().st_gid:
+            if target.exists() and not target.is_symlink() and target.stat().st_gid!=destination.stat().st_gid:
                 os.chown(target,-1,destination.stat().st_gid)
-            shutil.copy2(entry,target)
+            copy_project_file(entry,target)
     return str(destination)
 
 def inside(path, root):
