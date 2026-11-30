@@ -1,8 +1,12 @@
 # ESVEE runtime recovery with completed-work reuse
 
-`runtime-recovery/v0.5.1` is an explicit recovery launcher/config component on
-the v1.3.2 monitoring entry. It does not replace the issued native workflow or
-the separately deployed v1.6.0 RNA/data-management component.
+Use the maintained `native-intake/v1.7.0` recovery launcher/config, commit
+`8455bd92344e2a8002325019d5afea54cfea759b`. It consolidates the earlier
+runtime-recovery/v0.5.1 Java17 binding with scratch-output management and the
+input-v6 node-local RNA sort policy. Both Fir and Narval receive the same release;
+site paths differ. Existing frozen analyses require the explicit resume overlay
+below: installing a new release or updating a future profile does not change a
+running job or its saved package. The v0.5.1 tests below are historical evidence.
 
 The observed Narval ESVEE2.0.1 image runs Conda OpenJDK22.0.1. Its first attempt
 crashed in G1ConcurrentMark::mark_in_bitmap; the retry subsequently failed parsing
@@ -20,11 +24,14 @@ scientific arguments, JNI library and actual version reporting. Native task
 The pinned HMF source targets Java17:
 https://github.com/hartwigmedical/hmftools/blob/esvee-v2.0.1/pom.xml .
 
-The same overlay extends only RNA SAMTOOLS_SORT walltime, using actual unsorted
-BAM size: `max(8,ceil(2*0.004*GiB+1))` hours. CPU64 and existing RAM are unchanged.
-Observed Narval input is1,106,885,934,258bytes; the new allowance is10h, compared
-with4h previously. Exit140 and the B:USR2@30 directive at roughly4h are consistent
-with the walltime signal; direct Narval Slurm accounting was not queried.
+The current overlay also imports `rna_sort_resources.config` and
+`rna_sort_local.config`. It retains64 CPUs, sets input-sized RAM/walltime and
+explicit samtools per-thread buffers, and executes the unchanged native sort in
+`$SLURM_TMPDIR` with symlink inputs and rsync stage-out. The observed Narval
+1,106,885,934,258-byte BAM resolves to128GiB/12h,1433MiB per thread and326GiB
+required node-local free space. The old v0.5.1 ten-hour time-only override did
+not contain this local-I/O fix and remains insufficient for the diagnosed
+shared-filesystem temp-write stall. See [RNA resource policy](RNA_RESOURCE_SIZING.md).
 No biological interpretation/threshold, alignment source or new assay is added.
 
 ## Owner resume
@@ -34,7 +41,7 @@ launcher and explicit `--task-config`; keep the login controller in tmux.
 Set `$mohcc` to the worker project and `$run` to the original analysis directory.
 
 ```bash
-runtime="$mohcc/releases/WiGiTS/runtime-recovery-v0.5.1/workflow"
+runtime="$mohcc/releases/WiGiTS/native-intake-v1.7.0/workflow"
 bash "$runtime/run_native_fir.sh" \
   --manifest "$run/package/samplesheet.csv" \
   --config "$run/package/site.env" \
@@ -50,7 +57,16 @@ is recorded in the existing launch log; original package/source bindings remain.
 Cache reuse and full analytical completion must be verified after execution;
 source publication and compatibility tests alone do not establish them.
 
-## Tests
+## Current v1.7.0 tests
+
+Slurm12518938 passes the unchanged upstream native sort on a regional BAM with
+forced temporary chunks: node-local cwd, symlink preserved, all records retained,
+coordinate-sorted output and unrelated DNA fixture CACHED on resume.
+Slurm12518939 verifies actual resource closures and per-thread buffers.
+These are interface/I/O-path checks, not measured full-size Narval completion.
+See [v1.7.0 release](releases/native-intake-v1.7.0.md).
+
+## Earlier v0.5.1 tests (historical)
 
 -233 unit tests pass,3 existing skips, including unchanged frozen-package bytes,
  task-config forwarding and rejection outside native resume.
