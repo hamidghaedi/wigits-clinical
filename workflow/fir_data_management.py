@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-VERSION = '1.2.0'
+VERSION = '1.2.1'
 HERE = Path(__file__).resolve().parent
 
 
@@ -153,12 +153,12 @@ def transfer_environment():
 def preflight(cfg):
     cli=cfg.get('globus','globus')
     if not shutil.which(cli):raise ValueError('Globus CLI is unavailable on this worker; set the existing executable path in the Fir policy before submitting')
-    subprocess.run([cli,'whoami','--format','json'],text=True,capture_output=True,check=True,timeout=60,env=transfer_environment())
-    client=Globus(cli)
+    client=Globus(cli,timeout=cfg.get('globus_timeout_seconds',300))
+    client.call('whoami')
     for endpoint,path in ((cfg['fir_collection'],cfg['nearline_root']),(cfg['rc2_collection'],cfg['rc2_alignment_root'])):
         reply=client.call('stat',endpoint+':'+path)
         if reply.get('type')!='dir':raise ValueError('Transfer root is unavailable: '+path)
-    return dict(status='READY',globus=shutil.which(cli),transfer_roots_accessible=True)
+    return dict(status='READY',globus=shutil.which(cli),globus_timeout_seconds=client.timeout,transfer_roots_accessible=True)
 
 
 def manifest(run): return read(Path(run)/'package/case_manifest.json')
@@ -328,9 +328,14 @@ def retain_compact(run,cfg):
 
 
 class Globus:
-    def __init__(self,executable='globus'):self.executable=executable
+    def __init__(self,executable='globus',timeout=300):
+        self.executable=executable;self.timeout=int(timeout)
+        if self.timeout<=0:raise ValueError('globus_timeout_seconds must be positive')
     def call(self,*args):
-        p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=120,env=transfer_environment())
+        try:
+            p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=self.timeout,env=transfer_environment())
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f'Globus CLI did not answer within {self.timeout} seconds; the worker policy globus_timeout_seconds controls this limit. Credentials were not changed.') from error
         return json.loads(p.stdout)
     def task(self,task):return self.call('task','show',task)
     def transfer(self,receipt,source,destination,items):
@@ -384,7 +389,7 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
     if not (st/'analysis_completed.json').is_file():raise ValueError('Selected native and optional readers have not completed')
     require_rna_qc(run,cfg)
     if not cfg.get('replace_rc2_alignments',False):raise ValueError('Explicit existing-NAS replacement policy is required')
-    client=client or Globus(cfg.get('globus','globus'))
+    client=client or Globus(cfg.get('globus','globus'),timeout=cfg.get('globus_timeout_seconds',300))
     with (st/'.transfer.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if (st/'returned.json').exists():return read(st/'returned.json')

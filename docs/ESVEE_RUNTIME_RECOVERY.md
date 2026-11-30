@@ -1,7 +1,9 @@
 # ESVEE runtime recovery with completed-work reuse
 
-Use the maintained `native-intake/v1.7.0` recovery launcher/config, commit
-`8455bd92344e2a8002325019d5afea54cfea759b`. It consolidates the earlier
+Use the maintained `native-intake/v1.7.1` recovery launcher/config. Its RNA
+sort and Java17 behavior are identical to v1.7.0
+(`8455bd92344e2a8002325019d5afea54cfea759b`); v1.7.1 changes only the archive
+Globus CLI deadline. An already-resumed v1.7.0 native run stays unchanged. It consolidates the earlier
 runtime-recovery/v0.5.1 Java17 binding with scratch-output management and the
 input-v6 node-local RNA sort policy. Both Fir and Narval receive the same release;
 site paths differ. Existing frozen analyses require the explicit resume overlay
@@ -41,7 +43,7 @@ launcher and explicit `--task-config`; keep the login controller in tmux.
 Set `$mohcc` to the worker project and `$run` to the original analysis directory.
 
 ```bash
-runtime="$mohcc/releases/WiGiTS/native-intake-v1.7.0/workflow"
+runtime="$mohcc/releases/WiGiTS/native-intake-v1.7.1/workflow"
 bash "$runtime/run_native_fir.sh" \
   --manifest "$run/package/samplesheet.csv" \
   --config "$run/package/site.env" \

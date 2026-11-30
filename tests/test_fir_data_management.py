@@ -285,8 +285,7 @@ class StorageTests(unittest.TestCase):
         cfg=dict(self.cfg,globus='/home/ghaedi/globus_env/bin/globus')
         with patch.dict(os.environ,{'PYTHONPATH':'/unrelated/site','PYTHONHOME':'/other'}), \
              patch.object(dm.shutil,'which',return_value=cfg['globus']), \
-             patch.object(dm.subprocess,'run') as execute, \
-             patch.object(dm.Globus,'call',return_value={'type':'dir'}):
+             patch.object(dm.subprocess,'run',return_value=subprocess.CompletedProcess([],0,stdout='{"type":"dir"}')) as execute:
             result=dm.preflight(cfg)
         self.assertEqual(result['status'],'READY')
         env=execute.call_args.kwargs['env']

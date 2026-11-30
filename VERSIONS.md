@@ -172,3 +172,10 @@ as read-only input. RNA input-v6 keeps64 sort CPUs, sizes RAM/time/buffers from
 the actual unsorted BAM and executes the native sort on Slurm node-local disk.
 The Java17 ESVEE recovery and original native scientific inputs remain pinned.
 See docs/releases/native-intake-v1.7.0.md.
+
+`native-intake/v1.7.1` changes only managed Globus CLI deadlines: one shared
+`globus_timeout_seconds` policy field defaults to300seconds for identity, root
+and transfer/status calls. Valid slow startup no longer hits a60-second limit;
+authentication/transfer errors and custody gates remain. See
+docs/releases/native-intake-v1.7.1.md. Existing v1.7.0 native jobs keep their
+identical RNA sort/runtime behavior and are not interrupted.

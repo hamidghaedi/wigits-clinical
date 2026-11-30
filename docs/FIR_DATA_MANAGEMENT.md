@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.7.0 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.7.1 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -19,6 +19,19 @@ flowchart TD
   I --> J[Separate Slurm job: Globus return to RC2]
   J --> K[Delete temporary nearline BAM / index copies]
 ```
+
+## Globus CLI deadline — November30 correction
+
+`globus_timeout_seconds` in the worker policy now controls every Globus CLI
+invocation, including identity preflight, root access and transfer/status calls.
+The default is300 seconds. Owner's authenticated Fir CLI took94 seconds to
+answer, exceeding the previous60-second identity check; this is not evidence
+of expired credentials. No login, token changes, automatic retries or changed
+transfer/custody rules are introduced. A real nonzero CLI/authentication error
+still fails immediately. A timeout identifies this policy field in its message.
+This is a per-command deadline, not an overall transfer duration. The patch
+leaves native analysis, RNA sort, source inputs and completed QC unchanged.
+See [component release](releases/native-intake-v1.7.1.md).
 
 ## Runtime storage, November29 revision
 

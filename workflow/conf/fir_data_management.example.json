@@ -12,5 +12,6 @@
   "replace_rc2_alignments": true,
   "account": "def-ghaedi",
   "globus": "/home/ghaedi/globus_env/bin/globus",
-  "workflow_directory": "/home/ghaedi/projects/def-ghaedi/ghaedi/mohcc/releases/WiGiTS/native-intake-v1.7.0/workflow"
+  "workflow_directory": "/home/ghaedi/projects/def-ghaedi/ghaedi/mohcc/releases/WiGiTS/native-intake-v1.7.1/workflow",
+  "globus_timeout_seconds": 300
 }
