@@ -79,3 +79,5 @@ recorded tests/runs. This is a research workflow release, not clinical assay
 validation. See [the v0.1.0 release record](docs/releases/v0.1.0.md) for exact
 scope, checks and limitations, and [the gap register](docs/gap_register.md) for
 unfinished work. Report templates remain owned by the reporting repositories.
+
+Fir storage lifecycle: [checkpointed execution, per-case QC and nearline return](docs/FIR_DATA_MANAGEMENT.md).
