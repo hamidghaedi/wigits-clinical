@@ -20,6 +20,19 @@ if [[ -f "$PACKAGE/data_management.json" ]]; then
     exec bash "$PACKAGE/workflow/run_managed_native.sh" "$PACKAGE" "$RUN_ID" "$@"
 fi
 
+if [[ -n "$RESUME_STORAGE" && -f "$RUN_DIR/state/data_management/analysis_completed.json" ]]; then
+    here="${RESUME_RUNTIME:?Pinned resume runtime required}"
+    py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
+    export WIGITS_WORKFLOW_DIR="$here"
+    if [[ -f "$RUN_DIR/state/data_management/nearline_staged.json" || -f "$RUN_DIR/state/data_management/returned.json" ]]; then
+        "$py" "$here/fir_data_management.py" request-stage --run-dir "$RUN_DIR" --config "$RESUME_STORAGE"
+        "$py" "$here/fir_data_management.py" wait-stage --run-dir "$RUN_DIR" --config "$RESUME_STORAGE"
+    else
+        bash "$here/run_data_management.sbatch" --existing "$RUN_DIR" "$RESUME_STORAGE"
+    fi
+    exit 0
+fi
+
 # Original FASTQs are already staged. Keep one native row per lane and size
 # the libraries from the existing inputs; no BAM recovery or recovery receipts.
 mkdir -p "$RUN_DIR/state"

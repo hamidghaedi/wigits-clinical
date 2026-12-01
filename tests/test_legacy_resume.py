@@ -56,6 +56,12 @@ class LegacyResumeTests(unittest.TestCase):
         self.assertEqual([r[0] for r in calls],['--samplesheet','native','optional'])
         self.assertTrue(self.keep.exists())
 
+    def test_storage_retry_after_input_retirement_does_not_reenter_science(self):
+        st=self.run/'state/data_management';st.mkdir(parents=True);(st/'analysis_completed.json').write_text('{"status":"COMPLETED"}')
+        (self.package/'samplesheet.csv').unlink()  # Scientific intake must not be invoked.
+        result,calls=self.execute();self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual([row[0] for row in calls],['storage']);self.assertTrue(self.keep.exists())
+
     def test_native_runtime_override_preserves_old_package_and_previous_head(self):
         (self.package/'site.env').write_text(f'RUN_ROOT="{self.root}"\nWIGITS_RUN_ID=original\nWIGITS_WORKFLOW_DIR="{self.old}"\nSLURM_ACCOUNT_CPU=fake\nexport WIGITS_QC_PYTHON="{sys.executable}" WIGITS_EXTENSIONS_CONFIG="{self.package}/optional_extensions.json"\n')
         (self.runtime/'run_full_native.sbatch').touch()

@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.8.1 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.8.2 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -78,7 +78,7 @@ instead. KQ0113 or any unfinished optional work remains outside archival scope.
 Use the reusable storage entry; this does not launch analysis or QC:
 
 ```bash
-export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow"
+export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.8.2/workflow"
 export WIGITS_QC_PYTHON=/home/ghaedi/miniforge3/bin/python
 bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
   --return-only "$run" "$mohcc/config/fir_cleanup.json" --retry-failed
@@ -408,8 +408,8 @@ jobs remain pinned. Use the same existing-case archive entry for a failed case.
 
 ```bash
 bash "$mohcc/scripts/run_native_fir.sh" --resume --run-dir "$run" \
-  --workflow-dir "$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow" \
-  --task-config "$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow/conf/esvee_java17_recovery.config" \
+  --workflow-dir "$mohcc/releases/WiGiTS/native-intake-v1.8.2/workflow" \
+  --task-config "$mohcc/releases/WiGiTS/native-intake-v1.8.2/workflow/conf/esvee_java17_recovery.config" \
   --storage-policy "$mohcc/config/fir_cleanup.json"
 ```
 
@@ -431,3 +431,10 @@ login worker stage BAMs, retire the exact consumed FASTQs/bulk work and return t
 RC2. Analysis failure never adopts outputs or triggers cleanup. Previous head
 metadata is preserved under state/attempts/<previous-head>/. No re-alignment or
 variant rerun is requested by adoption; incomplete/failed tasks run normally.
+
+Completed legacy science is never re-entered on a later storage retry: the
+analysis_completed.json receipt switches the current head to QC/storage only,
+or readiness/warm-release waiting if BAMs have already reached nearline. After
+case DNA/RNA QC is retained, the exact consumed FASTQ replicas are retired before
+nearline staging admits the next case. Failed science/optional/QC never reaches
+that retirement. This lets storage recovery proceed after FASTQs have gone.

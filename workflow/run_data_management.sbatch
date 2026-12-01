@@ -44,6 +44,9 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
   fi
   export WIGITS_SITE_ENV="$run/package/site.env"
   bash "$here/run_case_rna_qc.sh" "$run" "$config" --allow-missing-fastq
+  # All selected readers and required QC are now complete. Retire the exact
+  # consumed replicas before admitting the next case, including legacy resumes.
+  "$py" "$here/fir_data_management.py" early-cleanup --run-dir "$run" --config "$config" --apply
   exec bash "$here/run_data_management.sbatch" --stage "$run" "$config"
 elif [[ "${1:-}" == --aggregate ]]; then
   shift; config="${1:?policy JSON}";run="${2:?run ID}";shift 2

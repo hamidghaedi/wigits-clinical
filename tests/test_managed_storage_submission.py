@@ -73,6 +73,6 @@ class ManagedSubmissionTests(unittest.TestCase):
             p=subprocess.run(['bash',str(workflow/'run_data_management.sbatch'),'--existing',str(run),'policy.json'],env=env,text=True,capture_output=True)
             self.assertEqual(p.returncode,0,p.stdout+p.stderr)
             actions=[json.loads(line)[0] for line in capture.read_text().splitlines()]
-            self.assertEqual(actions,['existing-input','redeliver-case','request-stage','wait-stage'])
+            self.assertEqual(actions,['existing-input','redeliver-case','early-cleanup','request-stage','wait-stage'])
 
 if __name__=='__main__':unittest.main()

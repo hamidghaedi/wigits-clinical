@@ -203,3 +203,9 @@ current post-native storage runs only after all selected science succeeds. It
 retains prior head metadata, generates/reuses case QC and hands off to login/nohup.
 Future profile version labels match the selected runtime. See
 docs/releases/native-intake-v1.8.1.md.
+
+`native-intake/v1.8.2` completes legacy-resume storage: retained science skips
+scientific intake on later storage retries, and completed per-case QC precedes
+retirement of the exact consumed FASTQ replicas. Warm BAM/work cleanup still
+requires complete nearline success; nearline cleanup requires complete RC2
+success. No source package or completed analytical task is replaced.
