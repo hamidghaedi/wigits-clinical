@@ -21,5 +21,7 @@ The historical whole-run event hook is suppressed in this selected path.
 a current-head completion/storage handoff regression;41 shell syntax checks pass.
 Tests preserve original package/cached payloads, exercise original scientific
 entry selection, stop adoption on native/optional failure, and retain previous
-head metadata. HPC canary pending. Existing v1.8.0 noop/locking/custody behavior
+head metadata. Slurm12524683 COMPLETED0:0/2s from published clean
+`f00a5ff24e0da1e63d49e55723bde054560635b0`; all4 legacy-resume tests pass
+with synthetic science/storage stubs. No owner pipeline was launched. Existing v1.8.0 noop/locking/custody behavior
 remains. No worker pipeline was submitted, canceled or cleaned by development.
