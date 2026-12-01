@@ -60,4 +60,19 @@ class ManagedSubmissionTests(unittest.TestCase):
             p=subprocess.run(['bash',str(ROOT/'workflow/run_data_management.sbatch'),'--stage',str(run),'unused-config'],env=env,text=True,capture_output=True)
             self.assertEqual(p.returncode,0,p.stderr)
 
+    def test_in_head_completed_science_does_not_require_scheduler_completion(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);workflow=root/'workflow';workflow.mkdir();run=root/'run';state=run/'state/data_management';state.mkdir(parents=True)
+            for name in ('analysis_completed.json','case_qc_retained.json'):(state/name).write_text('{"status":"COMPLETE"}')
+            capture=root/'calls.jsonl'
+            stub='import json,sys\nfrom pathlib import Path\nwith Path('+repr(str(capture))+').open("a") as f:f.write(json.dumps(sys.argv[1:])+"\\n")\n'
+            for name in ('managed_native.py','fir_data_management.py','case_laboratory_qc.py'):(workflow/name).write_text(stub)
+            (workflow/'run_case_rna_qc.sh').write_text('exit 0\n')
+            source=(ROOT/'workflow/run_data_management.sbatch').read_text();(workflow/'run_data_management.sbatch').write_text(source)
+            env=dict(os.environ,WIGITS_WORKFLOW_DIR=str(workflow),WIGITS_QC_PYTHON=sys.executable,SLURM_JOB_ID='synthetic-running')
+            p=subprocess.run(['bash',str(workflow/'run_data_management.sbatch'),'--existing',str(run),'policy.json'],env=env,text=True,capture_output=True)
+            self.assertEqual(p.returncode,0,p.stdout+p.stderr)
+            actions=[json.loads(line)[0] for line in capture.read_text().splitlines()]
+            self.assertEqual(actions,['existing-input','redeliver-case','request-stage','wait-stage'])
+
 if __name__=='__main__':unittest.main()

@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.8.0 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.8.1 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -78,7 +78,7 @@ instead. KQ0113 or any unfinished optional work remains outside archival scope.
 Use the reusable storage entry; this does not launch analysis or QC:
 
 ```bash
-export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.8.0/workflow"
+export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow"
 export WIGITS_QC_PYTHON=/home/ghaedi/miniforge3/bin/python
 bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
   --return-only "$run" "$mohcc/config/fir_cleanup.json" --retry-failed
@@ -403,3 +403,31 @@ temporary files. Failed writes preserve the previous destination and include
 exact copy paths. This is copy safety and reuse, not an established repair for
 intermittent Lustre quota errors. Existing scientific/QC results and running
 jobs remain pinned. Use the same existing-case archive entry for a failed case.
+
+## Resume a frozen legacy native execution with current runtime/storage
+
+```bash
+bash "$mohcc/scripts/run_native_fir.sh" --resume --run-dir "$run" \
+  --workflow-dir "$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow" \
+  --task-config "$mohcc/releases/WiGiTS/native-intake-v1.8.1/workflow/conf/esvee_java17_recovery.config" \
+  --storage-policy "$mohcc/config/fir_cleanup.json"
+```
+
+This selects the current submission entry and explicitly scoped runtime fixes,
+while preserving the original package/workflow, scientific source, inputs,
+resource renderer, run/work directory and Nextflow cache. It never invokes the
+manifest preparer. Preserve successful task files; actual CACHED reuse must be
+checked after the owner starts the head. The overlay changes ESVEE Java and RNA
+sort I/O/resources; do not apply it to an already-completed affected task unless
+that task’s rerun is intended. Completed DNA alignments/REDUX are unaffected.
+
+The current storage policy and its site profile are frozen separately beneath
+state/recovery/<runtime-version>/; the original package remains unchanged. A login
+watcher starts for the resumed head. After native and all selected optional work
+exit successfully, the current helper records completion, retains the completed
+BAM checkpoint and generates/reuses required case DNA/RNA QC under Slurm. The old
+run-level event hook is suppressed for this selected adoption. Only then can the
+login worker stage BAMs, retire the exact consumed FASTQs/bulk work and return to
+RC2. Analysis failure never adopts outputs or triggers cleanup. Previous head
+metadata is preserved under state/attempts/<previous-head>/. No re-alignment or
+variant rerun is requested by adoption; incomplete/failed tasks run normally.

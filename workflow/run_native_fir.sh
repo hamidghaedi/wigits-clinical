@@ -4,7 +4,7 @@ set -euo pipefail
 manifest= config= controller_time= dependency= blood_ch=false resume=false
 controller=slurm monitor=false task_config=
 MONITOR_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-entry=native original_run= recovery_workflow= existing_predictions= existing_export=
+entry=native original_run= recovery_workflow= existing_predictions= existing_export= storage_policy=
 while (($#)); do
     case "$1" in
         --monitor) monitor=true; shift ;;
@@ -15,6 +15,7 @@ while (($#)); do
         --entry) entry="${2:?native, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
         --run-dir) original_run="${2:?original native run root required}"; shift 2 ;;
         --workflow-dir) recovery_workflow="${2:?pinned workflow directory required}"; shift 2 ;;
+        --storage-policy) storage_policy="${2:?storage policy JSON required}"; shift 2 ;;
         --existing-export) existing_export="${2:?prepared export directory required}"; shift 2 ;;
         --existing-predictions) existing_predictions="${2:?completed prediction directory required}"; shift 2 ;;
         --dependency) dependency="${2:?Slurm dependency required}"; shift 2 ;;
@@ -24,16 +25,25 @@ while (($#)); do
         -h|--help)
             echo 'Usage: run_native_fir.sh [--task-config recovery.config with --resume] --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
             echo 'Or: run_native_fir.sh --entry neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
+            echo 'Native recovery: --resume --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--storage-policy POLICY] [--task-config CONFIG]'
             exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
 done
 case "$entry" in
     native)
-        [[ -z "$original_run$recovery_workflow$existing_predictions$existing_export" ]] || { echo 'Recovery arguments require an optional entry' >&2; exit 2; }
+        [[ -z "$existing_predictions$existing_export" ]] || { echo 'Optional inputs require an optional entry' >&2; exit 2; }
+        if [[ -n "$original_run" ]]; then
+            [[ "$resume" == true && -z "$manifest$config" ]] || { echo 'Native --run-dir requires --resume and reuses its frozen package' >&2;exit 2; }
+            original_run="$(readlink -f "$original_run")"
+            manifest="$original_run/package/samplesheet.csv";config="$original_run/package/site.env"
+        fi
+        [[ -z "$recovery_workflow$storage_policy" || "$resume" == true ]] || { echo 'Native runtime/storage overrides require --resume' >&2;exit 2; }
+        [[ -z "$storage_policy" || -n "$recovery_workflow" ]] || { echo '--storage-policy requires explicit --workflow-dir' >&2;exit 2; }
         manifest="$(readlink -f "${manifest:?Use --manifest}")"
         config="$(readlink -f "${config:?Use --config}")" ;;
     neo-prepare|neo-predict|neo-review)
+        [[ -z "$storage_policy" ]] || { echo '--storage-policy is for native resumes' >&2;exit 2; }
         [[ -z "$manifest$config" && "$blood_ch" == false ]] || { echo 'Optional entries reuse --run-dir package/site.env and options' >&2; exit 2; }
         original_run="$(readlink -f "${original_run:?Use --run-dir}")"
         recovery_workflow="$(readlink -f "${recovery_workflow:?Use --workflow-dir for the new pinned source}")"
@@ -63,6 +73,14 @@ if [[ "$controller" == login ]]; then
     }
 fi
 source "$config"
+entry_workflow="${WIGITS_WORKFLOW_DIR:-$recovery_workflow}"
+unset WIGITS_RUNTIME_WORKFLOW WIGITS_RESUME_STORAGE_POLICY
+if [[ "$entry" == native && -n "$recovery_workflow" ]]; then
+    entry_workflow="$(readlink -f "$recovery_workflow")"
+    [[ -f "$entry_workflow/run_full_native.sbatch" ]] || { echo 'Pinned native runtime entry is missing' >&2;exit 2; }
+    export WIGITS_RUNTIME_WORKFLOW="$entry_workflow"
+    MONITOR_SOURCE="$entry_workflow"
+fi
 if $monitor; then
     [[ -f "$MONITOR_SOURCE/seqera_monitoring.sh" ]] || MONITOR_SOURCE="$WIGITS_WORKFLOW_DIR"
     source "$MONITOR_SOURCE/seqera_monitoring.sh"
@@ -108,11 +126,29 @@ if [[ "$entry" != native ]]; then
     exit 0
 fi
 run_dir="$RUN_ROOT/${WIGITS_RUN_ID:?Set WIGITS_RUN_ID in the supplied configuration}"
+[[ -z "$original_run" || "$(readlink -f "$run_dir")" == "$original_run" ]] || { echo 'Frozen site.env points to a different original run' >&2;exit 2; }
 package="$run_dir/package"
 mkdir -p "$package" "$run_dir/logs" "$run_dir/state"
 # This also prevents a second scheduler head while a login controller is active.
 exec 9>"$run_dir/state/controller.lock"
 flock -n 9 || { echo 'A launcher/login controller already holds this run' >&2; exit 2; }
+if [[ -n "$storage_policy" ]]; then
+    [[ ! -f "$package/data_management.json" ]] || { echo 'Use the original managed execution for this package; legacy storage adoption is not required' >&2;exit 2; }
+    recovery_state="$run_dir/state/recovery/$(basename "$(dirname "$entry_workflow")")"
+    mkdir -p "$recovery_state"
+    python3 - "$storage_policy" "$recovery_state" <<'STORAGE'
+import json,sys
+from pathlib import Path
+source=Path(sys.argv[1]).resolve();out=Path(sys.argv[2]);policy=json.loads(source.read_text())
+site=json.loads(Path(policy['site_config']).read_text())
+policy['site_config']=str(out/'site_profile.json')
+for name,data in [('data_management.json',policy),('site_profile.json',site)]:
+    target=out/name
+    if target.exists() and json.loads(target.read_text())!=data:raise SystemExit('Recovery binding differs: '+str(target))
+    if not target.exists():target.write_text(json.dumps(data,indent=2)+'\n')
+STORAGE
+    export WIGITS_RESUME_STORAGE_POLICY="$recovery_state/data_management.json" WIGITS_STORAGE_CONTROLLER=login-nohup
+fi
 
 # Resume reuses the same manifest, release and selected options.
 copy_once() {
@@ -151,6 +187,10 @@ if [[ -f "$run_dir/state/head_job.txt" ]]; then
     if [[ -n "$(squeue -h -j "$previous" -o '%i')" ]]; then
         echo "Previous head $previous is still active" >&2; exit 2
     fi
+    mkdir -p "$run_dir/state/attempts/$previous"
+    for saved in head_job.txt head_walltime.txt head_dependency.txt; do
+        [[ ! -f "$run_dir/state/$saved" || -e "$run_dir/state/attempts/$previous/$saved" ]] || cp "$run_dir/state/$saved" "$run_dir/state/attempts/$previous/$saved"
+    done
 fi
 if [[ -n "${WIGITS_DATA_MANAGEMENT_CONFIG:-}" ]]; then
     "${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}" \
@@ -183,12 +223,13 @@ if [[ -n "$task_config" ]]; then
 fi
 start_storage() {
     [[ "${WIGITS_STORAGE_CONTROLLER:-}" == login-nohup ]] || return 0
-    [[ -f "$package/data_management.json" ]] || return 0
+    controller_policy="${WIGITS_RESUME_STORAGE_POLICY:-$package/data_management.json}"
+    [[ -f "$controller_policy" ]] || return 0
     storage_args=()
     [[ -z "${1:-}" ]] || storage_args=(--analysis-job "$1")
     "${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}" \
-      "$WIGITS_WORKFLOW_DIR/fir_data_management.py" start --mode watch \
-      --run-dir "$run_dir" --config "$package/data_management.json" "${storage_args[@]}"
+      "$entry_workflow/fir_data_management.py" start --mode watch \
+      --run-dir "$run_dir" --config "$controller_policy" "${storage_args[@]}"
 }
 if [[ "$controller" == login ]]; then
     # Foreground controller: keep this shell in tmux; scientific tasks use Slurm.
@@ -200,7 +241,7 @@ if [[ "$controller" == login ]]; then
     echo "Log: $log.out"
     start_storage
     status=0
-    bash "$WIGITS_WORKFLOW_DIR/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}" > >(tee "$log.out") 2> >(tee "$log.err" >&2) || status=$?
+    bash "$entry_workflow/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}" > >(tee "$log.out") 2> >(tee "$log.err" >&2) || status=$?
     printf '%s\n' "$status" > "$run_dir/state/controller_login_exit.txt"
     exit "$status"
 fi
@@ -208,7 +249,7 @@ job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time
     --job-name="$WIGITS_RUN_ID" --chdir="$run_dir" \
     --output="$run_dir/logs/head-%j.out" --error="$run_dir/logs/head-%j.err" \
     --export="ALL,WIGITS_SITE_ENV=$package/site.env,WIGITS_WORKFLOW_DIR=$WIGITS_WORKFLOW_DIR" \
-    "$WIGITS_WORKFLOW_DIR/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}")"
+    "$entry_workflow/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}")"
 printf '%s\n' "${job%%;*}" > "$run_dir/state/head_job.txt"
 printf '%s\n' "$controller_time" > "$run_dir/state/head_walltime.txt"
 printf '%s\n' "${dependency:-none}" > "$run_dir/state/head_dependency.txt"

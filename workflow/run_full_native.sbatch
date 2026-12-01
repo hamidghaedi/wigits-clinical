@@ -8,6 +8,13 @@ PACKAGE="$(readlink -f "${1:?execution package required}")"
 RUN_ID="${2:?run ID required}"
 shift 2
 RUN_DIR="$(dirname "$PACKAGE")"
+RESUME_RUNTIME="${WIGITS_RUNTIME_WORKFLOW:-}"
+RESUME_STORAGE="${WIGITS_RESUME_STORAGE_POLICY:-}"
+if [[ -n "$RESUME_STORAGE" ]]; then
+    # Current per-case QC below owns this legacy adoption; suppress only the
+    # historical run-level BAM event hook, not native analytical processes.
+    export WIGITS_MANAGED_QC=1
+fi
 
 if [[ -f "$PACKAGE/data_management.json" ]]; then
     exec bash "$PACKAGE/workflow/run_managed_native.sh" "$PACKAGE" "$RUN_ID" "$@"
@@ -61,4 +68,16 @@ PY
     # the native completion receipt or causes alignment to be repeated.
     bash "$PACKAGE/workflow/run_optional_extensions.sh" \
         "$PACKAGE/optional_extensions.json" "$RUN_DIR/extensions"
+fi
+
+# A legacy resume keeps the original scientific wrapper/resources/work/cache.
+# Only after native and all selected extensions exit successfully adopt its
+# completed BAM/QC products into the current login-managed storage lifecycle.
+if [[ -n "$RESUME_STORAGE" ]]; then
+    here="${RESUME_RUNTIME:?Pinned resume runtime required}"
+    py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
+    "$py" "$here/managed_native.py" native-complete --run-dir "$RUN_DIR" --config "$RESUME_STORAGE"
+    "$py" "$here/managed_native.py" complete --run-dir "$RUN_DIR" --config "$RESUME_STORAGE"
+    export WIGITS_WORKFLOW_DIR="$here"
+    bash "$here/run_data_management.sbatch" --existing "$RUN_DIR" "$RESUME_STORAGE"
 fi

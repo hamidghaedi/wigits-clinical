@@ -28,7 +28,9 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
     "$py" "$here/fir_data_management.py" preflight --config "$config"
   fi
   "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$config"
-  "$py" "$here/managed_native.py" existing-complete --run-dir "$run" --config "$config" "$@"
+  if [[ ! -f "$run/state/data_management/analysis_completed.json" ]]; then
+    "$py" "$here/managed_native.py" existing-complete --run-dir "$run" --config "$config" "$@"
+  fi
   # Historical source FASTQs may be gone; disclose missing raw QC, never infer it.
   # Keep BAM-derived run-assessment metrics before retiring their warm BAMs.
   if [[ ! -f "$run/state/data_management/case_qc_retained.json" ]]; then

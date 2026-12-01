@@ -195,3 +195,11 @@ waits only for scratch release, without Globus/network/storage Slurm jobs. Manua
 archive/return-only entries detach automatically with logs/locks/receipts.
 Historical QC stays Slurm; source/caller/resources/frozen packages remain.
 See docs/releases/native-intake-v1.8.0.md.
+
+`native-intake/v1.8.1` adds explicit cache-preserving legacy resume through the
+current native launcher: --resume --run-dir/--manifest, --workflow-dir and optional
+--storage-policy/--task-config. Original scientific package/resources/cache remain;
+current post-native storage runs only after all selected science succeeds. It
+retains prior head metadata, generates/reuses case QC and hands off to login/nohup.
+Future profile version labels match the selected runtime. See
+docs/releases/native-intake-v1.8.1.md.
