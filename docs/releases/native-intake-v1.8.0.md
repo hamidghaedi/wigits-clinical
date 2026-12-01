@@ -36,7 +36,10 @@ stage/return, six-file preservation on permission failure, failed-task restart,
 compute rejection/file handoff, native-launcher startup, historical bootstrap and
 failed-analysis handling. Temporary accounting timeouts do not invent failures.
 All41 current workflow/tool shell entries pass syntax checks; whitespace passes.
-Compute canary from published clean source pending. No real patient return has
-been started by this development work.
+Slurm12524561 COMPLETED0:0 in16s from pushed clean
+`64be889e854e3833b24e89d830b41049ba36b72c`: all14 login-controller tests pass
+on the compute node with synthetic transport and simulated login environment.
+This validates subprocess/handoff behavior, not real worker login networking.
+No patient return has been started by this development work.
 
 Operations: [Fir data management](../FIR_DATA_MANAGEMENT.md).
