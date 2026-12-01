@@ -110,8 +110,11 @@ a permission failure, cancellation or wait expiry never writes returned.json.
 
 Before retrying, correct the **endpoint process user's** Unix/ACL permissions
 on the mapped sample directories and existing files. Ownership by a different
-user alone is not proof of denied access. Preserve existing ownership; use
-narrow user ACLs rather than recursive chmod/chown. Globus Connect Personal
+user alone is not proof of denied access. Preserve file owners and use the filesystem’s supported permission model.
+RC2 /mnt/CHIDATA is NFS4 and rejected POSIX setfacl; the owner restored access
+with group hghaedi, group rwx/setgid on the exact sample directories and group rw
+on existing mapped BAM/BAI files. A NAS refusal may require server administration;
+do not apply recursive chmod/chown or weaken export restrictions. Globus Connect Personal
 also needs the destination permitted for writing in its existing Accessible
 Directories settings; changing Unix ACLs cannot override a read-only endpoint rule.
 See [Globus task status](https://docs.globus.org/api/transfer/task/) and

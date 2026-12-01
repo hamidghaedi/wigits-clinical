@@ -11,4 +11,7 @@ only after selected science and case DNA/RNA QC have completed.
 Native source/resources/work/cache stay original. Permission/task retry and
 nearline/RC2 custody gates remain. No user case was submitted, canceled, copied
 or deleted by validation. 330 unit tests pass (3 existing skips), including the
-completed-science/no-input restart;41 shell syntax checks pass. Canary pending.
+completed-science/no-input restart;41 shell syntax checks pass. Slurm12524688 COMPLETED0:0/1s from pushed clean
+`7ad58ddec1df24eca3446cb667ef89f8806b3cfb`: all5 legacy-resume tests pass
+with synthetic science/storage stubs, including post-retirement storage-only
+recovery. No production analysis or cleanup was run.
