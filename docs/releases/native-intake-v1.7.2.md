@@ -23,7 +23,10 @@ Tests exercise an actual synthetic Globus CLI subprocess protocol, FAILED task
 history/new submission IDs, uncertain POST reuse, active-task deduplication,
 permission cancellation, transient recovery, wait budget, shell entry routing,
 nearline retention on failure and exact6-file success cleanup. All fixture files
-are synthetic. Source whitespace and shell syntax checks pass. HPC canary pending;
-no patient transfer/restart or RC2 permission change has been performed.
+are synthetic. Source whitespace and shell syntax checks pass. Slurm12524533 COMPLETED0:0 in1s from published clean
+`32f825d5fe94375b245d85f401152b936597ec96`: all10 return-client/shell/subprocess
+regressions pass in0.519s on the compute node. All41 current workflow/tool shell
+entries pass syntax checks. No patient transfer/restart or RC2 permission change
+has been performed.
 
 Operating instructions: [Fir data management](../FIR_DATA_MANAGEMENT.md).
