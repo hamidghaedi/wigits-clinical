@@ -202,6 +202,39 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(dm.transfer(self.run,self.cfg,True,client)['status'],'RETURNED')
         self.assertTrue((self.root/'project/retained/A1/results/KQ0001/alignments/KQ0001-DNA/KQ0001-DNA.redux.bqr.tsv').exists())
 
+    def test_return_only_reuses_staging_without_retention_qc_or_scratch_cleanup(self):
+        dm.save(dm.state(self.run)/'analysis_completed.json',dict(status='COMPLETED'))
+        client=FakeGlobus();dm.transfer(self.run,self.cfg,True,client,stage_only=True)
+        # A completed optional work product must remain untouched in recovery.
+        sentinel=self.run/'extensions/work/keep.bam';sentinel.parent.mkdir(parents=True);sentinel.write_bytes(b'keep')
+        def transfer(receipt,source,destination,items,retry_failed=False):
+            self.assertEqual(Path(receipt).name,'rc2_task.json');self.assertTrue(retry_failed)
+            return FakeGlobus.transfer(client,receipt,source,destination,items)
+        with patch.object(client,'transfer',side_effect=transfer),patch.object(dm,'retain_compact',side_effect=AssertionError('no retention')),patch.object(dm,'work_bulk',side_effect=AssertionError('no work scan')):
+            result=dm.transfer(self.run,self.cfg,True,client,return_only=True,retry_failed=True)
+        self.assertEqual(result['status'],'RETURNED');self.assertEqual(sentinel.read_bytes(),b'keep')
+        self.assertEqual(len(client.deleted),6);self.assertEqual(len(list((self.root/'NAS').rglob('*.bam'))),3)
+        self.assertTrue((dm.state(self.run)/'returned.json').is_file())
+
+    def test_failed_return_only_preserves_all_six_nearline_files(self):
+        dm.save(dm.state(self.run)/'analysis_completed.json',dict(status='COMPLETED'))
+        client=FakeGlobus();dm.transfer(self.run,self.cfg,True,client,stage_only=True)
+        before={str(p):p.read_bytes() for p in (self.root/'nearline').rglob('*') if p.is_file()}
+        self.assertEqual(len(before),6);client.fail='2'
+        with patch.object(dm,'retain_compact',side_effect=AssertionError('no retention')):
+            with self.assertRaisesRegex(ValueError,'Transfer failed'):
+                dm.transfer(self.run,self.cfg,True,client,return_only=True)
+        self.assertEqual(before,{str(p):p.read_bytes() for p in (self.root/'nearline').rglob('*') if p.is_file()})
+        self.assertFalse((dm.state(self.run)/'returned.json').exists());self.assertFalse(client.deleted)
+
+    def test_return_only_rejects_missing_or_mismatched_staging_receipt(self):
+        dm.save(dm.state(self.run)/'analysis_completed.json',dict(status='COMPLETED'))
+        client=FakeGlobus();dm.transfer(self.run,self.cfg,True,client,stage_only=True)
+        dm.save(dm.state(self.run)/'nearline_staged.json',dict(status='STAGED',task_id='wrong'))
+        with self.assertRaisesRegex(ValueError,'matching successful'):
+            dm.transfer(self.run,self.cfg,True,client,return_only=True)
+        self.assertFalse(client.deleted)
+
     def test_existing_native_bootstrap_copies_qc_without_rewriting_results(self):
         dm.save(self.run/'state/native_workflow_completed.json',dict(status='COMPLETED',native_exit=0))
         d=self.run/'work/rna';d.mkdir(parents=True)

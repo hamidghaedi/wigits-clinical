@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.7.1 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.7.2 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -19,6 +19,54 @@ flowchart TD
   I --> J[Separate Slurm job: Globus return to RC2]
   J --> K[Delete temporary nearline BAM / index copies]
 ```
+
+## Retrying a failed RC2 return
+
+Use the reusable storage entry; this does not launch analysis or QC:
+
+```bash
+export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.7.2/workflow"
+export WIGITS_QC_PYTHON=/home/ghaedi/miniforge3/bin/python
+sbatch --account=def-ghaedi --time=1-00:00:00 --export=ALL \
+  --output="$run/logs/return-retry-%j.out" --error="$run/logs/return-retry-%j.err" \
+  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
+  --return-only "$run" "$mohcc/config/fir_cleanup.json" --retry-failed
+```
+
+Set `mohcc` to the canonical project root and `run` to the existing analysis
+folder. This entry requires the existing return plan, completion/RNA-QC receipts
+and matching successful nearline staging receipts. It does not copy retained
+results again, regenerate metrics, scan/delete scratch work or restage BAMs.
+A FAILED/CANCELED RC2 task requires explicit `--retry-failed`: the old request,
+submission ID and terminal status are retained beneath
+`state/data_management/attempts/rc2_task/<old-task-id>/`, then a new submission ID
+and task are created. An ACTIVE/INACTIVE/SUCCEEDED task is reused, never duplicated.
+An uncertain POST keeps its saved request for idempotent resubmission.
+
+`PERMISSION_DENIED` while a task is active records its latest error event,
+requests cancellation of that task only, and exits with copies retained.
+If cancellation is not yet terminal, a subsequent invocation continues to reuse
+that task rather than creating a duplicate. Transient faults are allowed to
+recover; fault count alone is not a reason to cancel. Startup/progress/error
+messages are flushed immediately to the storage job logs.
+
+`globus_transfer_timeout_seconds` defaults to23 hours. New tasks have an explicit
+Globus deadline and the wait loop is bounded too, leaving one hour before the
+standard24-hour storage allocation for startup, cancellation and error recording.
+For a custom Slurm limit, configure a shorter transfer budget with a similar
+margin. This is independent of the300-second per-command CLI deadline.
+Whole-task SUCCEEDED is still required before deleting nearline BAM/BAI files;
+a permission failure, cancellation or wait expiry never writes returned.json.
+
+Before retrying, correct the **endpoint process user's** Unix/ACL permissions
+on the mapped sample directories and existing files. Ownership by a different
+user alone is not proof of denied access. Preserve existing ownership; use
+narrow user ACLs rather than recursive chmod/chown. Globus Connect Personal
+also needs the destination permitted for writing in its existing Accessible
+Directories settings; changing Unix ACLs cannot override a read-only endpoint rule.
+See [Globus task status](https://docs.globus.org/api/transfer/task/) and
+[GCP directory permissions](https://docs.globus.org/globus-connect-personal/install/linux/).
+Do not change unrelated endpoint access, credentials or running transfers.
 
 ## Globus CLI deadline — November30 correction
 

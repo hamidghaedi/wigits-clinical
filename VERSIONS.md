@@ -179,3 +179,11 @@ and transfer/status calls. Valid slow startup no longer hits a60-second limit;
 authentication/transfer errors and custody gates remain. See
 docs/releases/native-intake-v1.7.1.md. Existing v1.7.0 native jobs keep their
 identical RNA sort/runtime behavior and are not interrupted.
+
+`native-intake/v1.7.2` adds storage-only RC2 return recovery: permission-aware
+Globus polling/cancellation, explicit terminal-task retry with preserved attempts,
+23-hour transfer budget under the standard24-hour Slurm allocation and immediate
+progress logs. `--return-only ... --retry-failed` reuses successful nearline staging
+without native/QC reruns or scratch cleanup. Whole-task success remains required
+for nearline deletion. Scientific source and running/frozen packages are unchanged.
+See docs/releases/native-intake-v1.7.2.md.

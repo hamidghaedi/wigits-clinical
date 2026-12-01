@@ -4,9 +4,15 @@
 #SBATCH --time=1-00:00:00
 set -euo pipefail
 export PYTHONDONTWRITEBYTECODE=1
+export PYTHONUNBUFFERED=1
 here="${WIGITS_WORKFLOW_DIR:?Bind the released workflow directory}"
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
-if [[ "${1:-}" == --preflight ]]; then
+printf '%s storage entry=%s job=%s\n' "$(date -u +%FT%TZ)" "${1:-}" "${SLURM_JOB_ID:-none}"
+trap 'result=$?; printf "%s storage exit=%s\n" "$(date -u +%FT%TZ)" "$result" >&2' EXIT
+if [[ "${1:-}" == --return-only ]]; then
+  shift;run="${1:?existing run directory}";config="${2:?policy JSON}";shift 2
+  "$py" "$here/fir_data_management.py" transfer --run-dir "$run" --config "$config" --apply --return-only "$@"
+elif [[ "${1:-}" == --preflight ]]; then
   "$py" "$here/fir_data_management.py" preflight --config "${2:?policy JSON}"
 elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
   mode="$1";shift;run="${1:?existing run directory or patient ID}";config="${2:?policy JSON}";shift 2

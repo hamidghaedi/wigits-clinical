@@ -6,7 +6,7 @@ Native alignment checkpoint -> per-case QC -> early cleanup -> native downstream
 """
 import argparse
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import fcntl
 import json
 import os
@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-VERSION = '1.2.1'
+VERSION = '1.2.2'
 HERE = Path(__file__).resolve().parent
 
 
@@ -328,9 +328,10 @@ def retain_compact(run,cfg):
 
 
 class Globus:
-    def __init__(self,executable='globus',timeout=300):
-        self.executable=executable;self.timeout=int(timeout)
+    def __init__(self,executable='globus',timeout=300,transfer_timeout=23*3600):
+        self.executable=executable;self.timeout=int(timeout);self.transfer_timeout=int(transfer_timeout)
         if self.timeout<=0:raise ValueError('globus_timeout_seconds must be positive')
+        if self.transfer_timeout<=0:raise ValueError('globus_transfer_timeout_seconds must be positive')
     def call(self,*args):
         try:
             p=subprocess.run([self.executable,*map(str,args),'--format','json'],text=True,capture_output=True,check=True,timeout=self.timeout,env=transfer_environment())
@@ -338,21 +339,62 @@ class Globus:
             raise ValueError(f'Globus CLI did not answer within {self.timeout} seconds; the worker policy globus_timeout_seconds controls this limit. Credentials were not changed.') from error
         return json.loads(p.stdout)
     def task(self,task):return self.call('task','show',task)
-    def transfer(self,receipt,source,destination,items):
+    def transfer(self,receipt,source,destination,items,retry_failed=False):
         receipt=Path(receipt)
-        if receipt.exists():return read(receipt)['task_id']
         request=receipt.with_suffix('.request.json')
+        if receipt.exists():
+            task=read(receipt)['task_id'];result=self.task(task)
+            if result['status'] in ('ACTIVE','INACTIVE','SUCCEEDED'):
+                print(f'Reusing Globus task {task}: {result["status"]}',flush=True)
+                return task
+            if result['status'] not in ('FAILED','CANCELED'):
+                raise ValueError('Unknown saved transfer status; copies retained: '+task)
+            if not retry_failed:
+                raise ValueError(f'Saved transfer {task} is {result["status"]}; after correcting the cause use --return-only --retry-failed. Copies retained.')
+            # Keep the original request/submission ID and terminal status. Remove
+            # request before receipt: an interrupted retry must never repost the
+            # failed attempt's submission ID. The outer transfer lock serializes.
+            history=receipt.parent/'attempts'/receipt.stem/task
+            history.mkdir(parents=True,exist_ok=True)
+            for previous in (receipt,request,receipt.with_name(receipt.stem.replace('_task','_status')+'.json')):
+                if previous.is_file() and not (history/previous.name).exists():
+                    shutil.copy2(previous,history/previous.name)
+            save(history/'terminal_status.json',result)
+            request.unlink(missing_ok=True);receipt.unlink()
+            print(f'Retrying terminal Globus task {task}; previous attempt retained in {history}',flush=True)
         if not request.exists():
             save(request,dict(DATA_TYPE='transfer',submission_id=self.call('api','transfer','GET','/submission_id')['value'],
                 source_endpoint=source,destination_endpoint=destination,verify_checksum=True,
+                deadline=(datetime.now(timezone.utc)+timedelta(seconds=self.transfer_timeout)).isoformat(),
                 DATA=[dict(DATA_TYPE='transfer_item',source_path=a,destination_path=b,recursive=False) for a,b in items]))
         task=self.call('api','transfer','POST','/transfer','--body-file',request)['task_id']
+        print(f'Submitted Globus task {task}: {source} -> {destination}',flush=True)
         save(receipt,dict(task_id=task));return task
     def wait(self,task,receipt):
+        stop=time.monotonic()+self.transfer_timeout;previous=None
         while True:
             result=self.task(task);save(receipt,result)
+            progress=tuple(result.get(k) for k in ('status','nice_status','files_transferred','bytes_transferred','faults'))
+            if progress!=previous:
+                print(f'Globus {task}: status={progress[0]} detail={progress[1]} files={progress[2]} bytes={progress[3]} faults={progress[4]}',flush=True)
+                previous=progress
             if result['status']=='SUCCEEDED':return result
-            if result['status']!='ACTIVE':raise ValueError('Transfer failed; copies retained: '+task)
+            if result['status'] not in ('ACTIVE','INACTIVE'):
+                raise ValueError(f'Transfer {task} ended {result["status"]}; copies retained. See {receipt}')
+            reason=None
+            if result.get('nice_status')=='PERMISSION_DENIED':
+                try:
+                    events=self.call('api','transfer','GET',f'/task/{task}/event_list?filter=is_error:1&limit=1')
+                    save(Path(receipt).with_suffix('.events.json'),events)
+                except (ValueError,subprocess.CalledProcessError) as error:
+                    print(f'Could not retrieve task event details: {error}',file=sys.stderr,flush=True)
+                reason=f'PERMISSION_DENIED: fix destination/source access before retry; task {task}; see {receipt} and event receipt'
+            elif time.monotonic()>=stop:
+                reason=f'Transfer wait exceeded globus_transfer_timeout_seconds={self.transfer_timeout}; task {task}'
+            if reason:
+                print(reason+'; canceling this transfer only; copies retained',file=sys.stderr,flush=True)
+                self.call('task','cancel',task)
+                raise ValueError(reason+'; cancellation requested, copies retained. Retry only after the saved task is terminal.')
             time.sleep(30)
     def mkdir(self,endpoint,path):
         # Only examine missing parents; do not probe unrelated filesystem roots.
@@ -376,9 +418,10 @@ def transfer_plan(run,cfg):
     return rows
 
 
-def transfer(run,cfg,apply=False,client=None,stage_only=False):
+def transfer(run,cfg,apply=False,client=None,stage_only=False,return_only=False,retry_failed=False):
     run=Path(run).resolve();st=state(run);st.mkdir(parents=True,exist_ok=True)
     plan=st/'return_plan.json'
+    if return_only and not plan.is_file():raise ValueError('Return-only requires the saved return_plan.json')
     rows=read(plan) if plan.exists() else transfer_plan(run,cfg)
     for row in rows:
         inside(row['source'],run/'results')
@@ -389,29 +432,38 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
     if not (st/'analysis_completed.json').is_file():raise ValueError('Selected native and optional readers have not completed')
     require_rna_qc(run,cfg)
     if not cfg.get('replace_rc2_alignments',False):raise ValueError('Explicit existing-NAS replacement policy is required')
-    client=client or Globus(cfg.get('globus','globus'),timeout=cfg.get('globus_timeout_seconds',300))
+    client=client or Globus(cfg.get('globus','globus'),timeout=cfg.get('globus_timeout_seconds',300),transfer_timeout=cfg.get('globus_transfer_timeout_seconds',23*3600))
     with (st/'.transfer.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if (st/'returned.json').exists():return read(st/'returned.json')
-        retained=retain_compact(run,cfg)
-        for row in rows:client.mkdir(cfg['fir_collection'],str(Path(row['nearline']).parent))
-        task=client.transfer(st/'nearline_task.json',cfg['fir_collection'],cfg['fir_collection'],[(r['source'],r['nearline']) for r in rows])
-        client.wait(task,st/'nearline_status.json')
-        save(st/'nearline_staged.json',dict(status='STAGED',task_id=task,recorded_at=now()))
+        if return_only:
+            staged=read(st/'nearline_staged.json');saved=read(st/'nearline_task.json')
+            if staged.get('status')!='STAGED' or staged.get('task_id')!=saved.get('task_id'):
+                raise ValueError('Return-only requires matching successful nearline staging receipts')
+            retained=str(retained_directory(run,cfg))
+            print('Return-only: reusing completed nearline staging; no analysis, QC or scratch cleanup',flush=True)
+        else:
+            retained=retain_compact(run,cfg)
+            for row in rows:client.mkdir(cfg['fir_collection'],str(Path(row['nearline']).parent))
+            task=client.transfer(st/'nearline_task.json',cfg['fir_collection'],cfg['fir_collection'],[(r['source'],r['nearline']) for r in rows])
+            client.wait(task,st/'nearline_status.json')
+            save(st/'nearline_staged.json',dict(status='STAGED',task_id=task,recorded_at=now()))
         # Only after successful full BAM/index transfer; no tape-wait requirement
         # for this owner-authorized temporary relay use.
-        unlink_files([Path(r['source']) for r in rows],st/'cleanup.jsonl',True)
+        if not return_only:unlink_files([Path(r['source']) for r in rows],st/'cleanup.jsonl',True)
         # Retain final outputs and logs before retiring completed downstream work.
-        protected=[*list((run/'results').rglob('*')),*list((run/'extensions/results').rglob('*'))]
-        bulk=work_bulk(run/'work',protected)+work_bulk(run/'extensions/work',protected)
-        for work in run.glob('stages/*/work'):
-            bulk+=work_bulk(work,protected)
-        for work in run.glob('extensions/recovery/*/*/work'):
-            bulk+=work_bulk(work,[*protected,*work.parent.glob('results/**/*')])
-        unlink_files(bulk,st/'cleanup.jsonl',True)
+        if not return_only:
+            protected=[*list((run/'results').rglob('*')),*list((run/'extensions/results').rglob('*'))]
+            bulk=work_bulk(run/'work',protected)+work_bulk(run/'extensions/work',protected)
+            for work in run.glob('stages/*/work'):
+                bulk+=work_bulk(work,protected)
+            for work in run.glob('extensions/recovery/*/*/work'):
+                bulk+=work_bulk(work,[*protected,*work.parent.glob('results/**/*')])
+            unlink_files(bulk,st/'cleanup.jsonl',True)
         if stage_only:return read(st/'nearline_staged.json')
         for row in rows:client.mkdir(cfg['rc2_collection'],str(Path(row['destination']).parent))
-        task=client.transfer(st/'rc2_task.json',cfg['fir_collection'],cfg['rc2_collection'],[(r['nearline'],r['destination']) for r in rows])
+        options=dict(retry_failed=True) if retry_failed else {}
+        task=client.transfer(st/'rc2_task.json',cfg['fir_collection'],cfg['rc2_collection'],[(r['nearline'],r['destination']) for r in rows],**options)
         client.wait(task,st/'rc2_status.json')
         # Entire explicit pair set succeeded. Never delete on submission alone.
         for row in rows:
@@ -425,7 +477,10 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False):
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','resolve-case','checkpoint','early-cleanup','retire-inputs','stage','transfer','retain'])
     p.add_argument('--run-dir',type=Path);p.add_argument('--case');p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
+    p.add_argument('--return-only',action='store_true',help='Reuse successful nearline staging; skip analysis/QC/scratch cleanup')
+    p.add_argument('--retry-failed',action='store_true',help='Archive a terminal failed RC2 task and submit a new attempt')
     a=p.parse_args();cfg=config(a.config)
+    if (a.return_only or a.retry_failed) and a.action!='transfer':p.error('Recovery flags require transfer action')
     if a.case and a.run_dir:p.error('Choose --case or --run-dir')
     if a.case:a.run_dir=Path(resolve_case(a.case,cfg))
     if a.action!='preflight' and a.run_dir is None:p.error('--case or --run-dir is required for this action')
@@ -434,7 +489,7 @@ def main():
     elif a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
     elif a.action=='early-cleanup':result=early_cleanup(a.run_dir,cfg,a.apply)
     elif a.action=='retire-inputs':result=retire_inputs(a.run_dir,cfg,a.apply)
-    elif a.action in ('stage','transfer'):result=transfer(a.run_dir,cfg,a.apply,stage_only=a.action=='stage')
+    elif a.action in ('stage','transfer'):result=transfer(a.run_dir,cfg,a.apply,stage_only=a.action=='stage',return_only=a.return_only,retry_failed=a.retry_failed)
     else:result=retain_compact(a.run_dir,cfg)
     print(json.dumps(result,indent=2))
 
