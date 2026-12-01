@@ -9,7 +9,7 @@ run="$(readlink -f "${1:?existing analysis directory}")";policy="$(readlink -f "
 [[ -z "$mode" || "$mode" == --qc-only ]] || { echo 'Only --qc-only is supported' >&2;exit 2; }
 py="${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}"
 export WIGITS_MANAGED_QC=1
-if [[ "$mode" != --qc-only ]]; then
+if [[ "$mode" != --qc-only && -z "${SLURM_JOB_ID:-}" ]]; then
   "$py" "$here/fir_data_management.py" preflight --config "$policy"
 fi
 "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$policy"
@@ -25,7 +25,5 @@ if [[ ! -f "$run/state/data_management/early_cleanup.json" ]]; then
 fi
 [[ "$mode" != --qc-only ]] || exit 0
 "$py" "$here/managed_native.py" existing-complete --run-dir "$run" --config "$policy"
-account="$($py -c 'import json,sys;print(json.load(open(sys.argv[1]))["account"])' "$policy")"
-sbatch --wait --account="$account" --export="ALL,WIGITS_WORKFLOW_DIR=$here" \
-  --output="$run/logs/storage-%j.out" --error="$run/logs/storage-%j.err" \
-  "$here/run_data_management.sbatch" --stage "$run" "$policy"
+"$py" "$here/fir_data_management.py" request-stage --run-dir "$run" --config "$policy"
+"$py" "$here/fir_data_management.py" wait-stage --run-dir "$run" --config "$policy"

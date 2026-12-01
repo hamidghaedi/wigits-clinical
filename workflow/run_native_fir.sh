@@ -181,6 +181,15 @@ if [[ -n "$task_config" ]]; then
     export WIGITS_RECOVERY_WORKFLOW="$MONITOR_SOURCE"
     native_args+=(-c "$task_config")
 fi
+start_storage() {
+    [[ "${WIGITS_STORAGE_CONTROLLER:-}" == login-nohup ]] || return 0
+    [[ -f "$package/data_management.json" ]] || return 0
+    storage_args=()
+    [[ -z "${1:-}" ]] || storage_args=(--analysis-job "$1")
+    "${WIGITS_QC_PYTHON:-/home/ghaedi/miniforge3/bin/python}" \
+      "$WIGITS_WORKFLOW_DIR/fir_data_management.py" start --mode watch \
+      --run-dir "$run_dir" --config "$package/data_management.json" "${storage_args[@]}"
+}
 if [[ "$controller" == login ]]; then
     # Foreground controller: keep this shell in tmux; scientific tasks use Slurm.
     printf '%s\n' "$(hostname):$$" > "$run_dir/state/controller_login.txt"
@@ -189,6 +198,7 @@ if [[ "$controller" == login ]]; then
     cd "$run_dir"
     echo "Login controller: $(hostname):$$; tasks remain on Slurm"
     echo "Log: $log.out"
+    start_storage
     status=0
     bash "$WIGITS_WORKFLOW_DIR/run_full_native.sbatch" "$package" "$WIGITS_RUN_ID" "${native_args[@]}" > >(tee "$log.out") 2> >(tee "$log.err" >&2) || status=$?
     printf '%s\n' "$status" > "$run_dir/state/controller_login_exit.txt"
@@ -202,6 +212,10 @@ job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time
 printf '%s\n' "${job%%;*}" > "$run_dir/state/head_job.txt"
 printf '%s\n' "$controller_time" > "$run_dir/state/head_walltime.txt"
 printf '%s\n' "${dependency:-none}" > "$run_dir/state/head_dependency.txt"
+if ! start_storage "${job%%;*}"; then
+    echo "Analysis head ${job%%;*} is submitted, but login storage startup failed. Restart --watch on the login node; do not resubmit the analysis." >&2
+    exit 3
+fi
 echo "Submitted ${job%%;*}"
 echo "Controller walltime: $controller_time"
 echo "Dependency: ${dependency:-none}"

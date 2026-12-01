@@ -111,7 +111,7 @@ class ReturnClientTests(unittest.TestCase):
         env=dict(os.environ,WIGITS_WORKFLOW_DIR=str(script.parent),WIGITS_QC_PYTHON=str(fake))
         result=subprocess.run(['bash',str(script),'--return-only','/saved/run','/saved/policy','--retry-failed'],env=env,capture_output=True,text=True,check=True)
         args=json.loads(next(x[5:] for x in result.stdout.splitlines() if x.startswith('ARGS=')))
-        self.assertEqual(args,[str(script.parent/'fir_data_management.py'),'transfer','--run-dir','/saved/run','--config','/saved/policy','--apply','--return-only','--retry-failed'])
+        self.assertEqual(args,[str(script.parent/'fir_data_management.py'),'start','--mode','return-only','--run-dir','/saved/run','--config','/saved/policy','--retry-failed'])
         self.assertIn('storage entry=--return-only',result.stdout);self.assertIn('storage exit=0',result.stderr)
 
     def test_real_cli_subprocess_permission_failure_and_terminal_retry(self):

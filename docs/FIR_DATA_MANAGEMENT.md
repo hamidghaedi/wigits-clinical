@@ -1,6 +1,6 @@
 # Fir data management
 
-Native intake v1.7.2 provides an explicitly selected Fir storage policy. Existing
+Native intake v1.8.0 provides an explicitly selected Fir storage policy. Existing
 packages, completed analyses, source FASTQs on RC2 and old archive contracts are
 unchanged. The native caller/reference/resource settings remain those in v1.3.0.
 This is a new execution route, not a rewrite of an old run or automatic recovery
@@ -14,22 +14,73 @@ flowchart TD
   D --> E[Delete consumed scratch FASTQs and preparation intermediates]
   E --> F[Native downstream tools, ORANGE and selected CH / neo extensions]
   F --> G[Retain compact results on scratch]
-  G --> H[Separate Slurm job: Globus BAM / index copies to nearline]
+  G --> H[Login nohup controller: Globus BAM / index copies to nearline]
   H --> I[Delete scratch BAMs and completed bulk work; release case slot]
-  I --> J[Separate Slurm job: Globus return to RC2]
+  I --> J[Same login controller: Globus return to RC2]
   J --> K[Delete temporary nearline BAM / index copies]
 ```
+
+## Login-node storage coordination
+
+Globus runs on the worker login node under **nohup**, without tmux or a compute
+allocation. The owner-operated native launcher starts one watcher for a newly
+prepared managed case after submitting its analysis head. The preparer records
+`WIGITS_STORAGE_CONTROLLER=login-nohup` in its new site.env; existing frozen
+packages are unchanged. The watcher waits for the compute job to write
+`state/data_management/stage_request.json`. It then stages BAMs to nearline,
+releases eligible scratch products and writes `stage_released.json`. The analysis
+head can finish and admit its dependent case while the login controller returns
+BAMs from nearline to RC2. All scientific work and heavy QC remain on Slurm.
+No compute-side SSH, Globus CLI/API call or storage sbatch is needed.
+
+The same existing entry starts an immediate historical archive on a login node:
+
+```bash
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --stage "$run" "$policy"
+```
+
+For a completed nearline stage with a failed RC2 return:
+
+```bash
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
+  --return-only "$run" "$policy" --retry-failed
+```
+
+Both commands start nohup automatically and return the controller PID/host/log
+record. Do not prepend sbatch or nohup yourself. The controller owns one per-run
+lock; a second invocation returns the active record instead of duplicating work.
+Logs live in `RUN/logs/storage-login-*.log`; current state is
+`RUN/state/data_management/login_controller.json`. stdin is closed and both
+output streams are redirected. All credentials stay on that worker.
+
+nohup survives SSH logout/SIGHUP, not a login-node reboot or forced termination.
+Repeat the same entry to restart after interruption; it reuses saved requests,
+active/successful task IDs and custody receipts. No service/cron or SSH connection
+to another worker is installed. A storage failure changes its own status, not the
+native completion receipt. A confirmed failed analysis head stops a watcher before
+storage readiness; temporary accounting unavailability does not stop analysis.
+Direct Globus CLI actions reject a SLURM_JOB_ID environment with an explanation.
+
+Heavy historical QC can still run under Slurm. First start the login watcher:
+
+```bash
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --watch "$run" "$policy"
+sbatch --account=def-ghaedi --export=ALL \
+  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --existing "$run" "$policy"
+```
+
+The QC head only writes/awaits the local storage request when QC completes; it
+never contacts Globus. For an already-completed QC/nearline stage use return-only
+instead. KQ0113 or any unfinished optional work remains outside archival scope.
 
 ## Retrying a failed RC2 return
 
 Use the reusable storage entry; this does not launch analysis or QC:
 
 ```bash
-export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.7.2/workflow"
+export WIGITS_WORKFLOW_DIR="$mohcc/releases/WiGiTS/native-intake-v1.8.0/workflow"
 export WIGITS_QC_PYTHON=/home/ghaedi/miniforge3/bin/python
-sbatch --account=def-ghaedi --time=1-00:00:00 --export=ALL \
-  --output="$run/logs/return-retry-%j.out" --error="$run/logs/return-retry-%j.err" \
-  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
   --return-only "$run" "$mohcc/config/fir_cleanup.json" --retry-failed
 ```
 
@@ -51,10 +102,9 @@ recover; fault count alone is not a reason to cancel. Startup/progress/error
 messages are flushed immediately to the storage job logs.
 
 `globus_transfer_timeout_seconds` defaults to23 hours. New tasks have an explicit
-Globus deadline and the wait loop is bounded too, leaving one hour before the
-standard24-hour storage allocation for startup, cancellation and error recording.
-For a custom Slurm limit, configure a shorter transfer budget with a similar
-margin. This is independent of the300-second per-command CLI deadline.
+Globus deadline and the wait loop is bounded too. This controls the transfer
+budget, independently of the300-second per-command CLI deadline; no Slurm
+allocation or walltime is required for the login controller.
 Whole-task SUCCEEDED is still required before deleting nearline BAM/BAI files;
 a permission failure, cancellation or wait expiry never writes returned.json.
 
@@ -149,7 +199,7 @@ native MultiQC, including when native alignment subworkflows skip existing BAMs.
 
 ## Nearline is a temporary return relay
 
-The separate `run_data_management.sbatch --stage RUN POLICY` uses authenticated
+The login-node `run_data_management.sbatch --stage RUN POLICY` uses authenticated
 Globus API transfers, not a compute-node `/nearline` mount. The owner explicitly
 permits loose BAM/index temporary staging. One bounded transfer contains the
 selected case's BAMs/indexes, without tar or recompression. It records a saved
@@ -158,9 +208,9 @@ There is no additional full-content hash. A failed/unfinished copy never permits
 source removal.
 
 After nearline copy success, remove scratch BAM/index replicas and completed bulk
-native/extension work. The case controller waits for this scratch-release job,
-not for tape migration or RC2 return. That job submits an independent return job;
-its task ID/state survives controller exit. Nearline tape residency is not assumed
+native/extension work. The case controller waits for the stage_released.json receipt,
+not for tape migration or RC2 return. The login controller continues the return;
+its task ID/state survives process exit. Nearline tape residency is not assumed
 or required; if migration occurs first, Globus may have to recall the file.
 
 Return destinations are explicit per acquisition run and laboratory sample:
@@ -176,10 +226,9 @@ nearline files. A failed return retains nearline copies and its saved task. Retr
 only this reusable storage entry, preserving the completed analysis:
 
 ```bash
-sbatch --account=def-ghaedi --export=ALL \
-  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
-  /scratch/ghaedi/mohcc/analysis/WiGiTS/VERSION/ANALYSIS \
-  /path/to/frozen/package/data_management.json
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" \
+  --return-only /scratch/ghaedi/mohcc/analysis/WiGiTS/VERSION/ANALYSIS \
+  /path/to/frozen/package/data_management.json --retry-failed
 ```
 
 The managed launcher preflights the configured Globus CLI and authenticated
@@ -193,7 +242,7 @@ analysis completion marker. Old runs are not falsely marked complete by this too
 
 ## Retained objects
 
-Project `retained/<analysis_id>/` stores compact native and extension results,
+The policy-selected compact deliverables folder stores native and extension results,
 reports, all VCFs/CN/SV/RNA tables, selected/exported evidence, REDUX sidecars,
 source manifests, stage logs and receipts. Final BAM/index custody moves from
 scratch to nearline to RC2 and is recorded in `returned.json`. No identity/QC
@@ -238,6 +287,7 @@ Use the same released implementation without changing the old package or native
 results:
 
 ```bash
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --watch EXISTING_RUN POLICY_JSON
 sbatch --account=def-ghaedi --export=ALL \
   "$WIGITS_WORKFLOW_DIR/bootstrap_fir_storage.sbatch" EXISTING_RUN POLICY_JSON
 ```
@@ -261,16 +311,14 @@ globus-sdk4.3.0, with successful identity/task listing. The former working
 other tool. Do not fall back to the old scratch location or the RC2-only helper
 venv. Credentials stay in the owner’s existing Globus store; none are transferred.
 
-Login success does not establish compute-node networking. Before the first live
-managed case, run the same reusable storage job in non-destructive preflight mode:
+Globus uses login-node networking. Optional read-only preflight runs there:
 
 ```bash
-sbatch --account=def-ghaedi --export=ALL \
-  "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --preflight POLICY_JSON
+bash "$WIGITS_WORKFLOW_DIR/run_data_management.sbatch" --preflight POLICY_JSON
 ```
 
 It checks the configured executable, authenticated identity and both transfer roots
-from the compute job. It does not submit a transfer or delete data. Authentication
+from the login node. It does not submit a transfer or delete data. Authentication
 may need normal renewal later; submitted Globus transfers run independently of
 the login terminal, while dependent cleanup still requires its controller/job.
 
@@ -287,7 +335,8 @@ an optional neo branch subsequently failed. Without --apply it is a preview.
 `--case` resolves one existing analysis through generated manifests; multiple
 attempts stop and require an explicit --run-dir. It never picks the newest.
 
-For whole-case completion, submit the existing storage Slurm entry with
+For whole-case completion, first start the login --watch entry as above,
+then submit the existing heavy-QC Slurm entry with
 `--existing-case PATIENT POLICY`. It adopts existing alignment metadata and uses
 the original successful head. If the original head failed only in an optional
 branch, pass `--recovery-run ORIGINAL_RUN/extensions/recovery/VERSION/ENTRY`:
@@ -297,8 +346,8 @@ Original/recovery head IDs and packages are preserved. The tool does not turn
 a failed optional case into an archival success.
 
 It stages BAMs/indexes to nearline, then releases their scratch copies and bulk
-work (including completed recovery work), then submits the independent RC2
-return as before. Failed staging preserves BAMs/work; failed return preserves
+work (including completed recovery work), then the login controller continues the independent RC2
+return. Failed staging preserves BAMs/work; failed return preserves
 nearline. No new per-case metrics job is needed to reclaim this historical data.
 Future managed executions retain their existing preparation/QC boundaries.
 

@@ -187,3 +187,11 @@ progress logs. `--return-only ... --retry-failed` reuses successful nearline sta
 without native/QC reruns or scratch cleanup. Whole-task success remains required
 for nearline deletion. Scientific source and running/frozen packages are unchanged.
 See docs/releases/native-intake-v1.7.2.md.
+
+`native-intake/v1.8.0` moves Fir Globus coordination to one login-node nohup
+controller per run. New managed manifests select it explicitly; the native
+launcher starts the watcher after head submission. Compute writes readiness and
+waits only for scratch release, without Globus/network/storage Slurm jobs. Manual
+archive/return-only entries detach automatically with logs/locks/receipts.
+Historical QC stays Slurm; source/caller/resources/frozen packages remain.
+See docs/releases/native-intake-v1.8.0.md.

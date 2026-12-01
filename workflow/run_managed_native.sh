@@ -45,12 +45,8 @@ if [[ -f "$package/optional_extensions.json" ]]; then
 fi
 "$py" "$here/managed_native.py" complete --run-dir "$run" --config "$policy"
 fi
-# Wait only for scratch release to nearline; RC2 return has a separate job.
-# A storage failure leaves scientific receipts intact and stops this admission chain.
-if ! job="$(sbatch --parsable --wait --account="$SLURM_ACCOUNT_CPU" \
-  --output="$run/logs/data-management-%j.out" --error="$run/logs/data-management-%j.err" \
-  --export="ALL,WIGITS_WORKFLOW_DIR=$here" "$here/run_data_management.sbatch" --stage "$run" "$policy")"; then
-  echo 'Analysis completed; storage-job submission failed. Re-run the storage entry only.' >&2
-  exit 3
-fi
-printf '%s\n' "${job%%;*}" > "$run/state/data_management/head_job.txt"
+# The launcher started a nohup watcher on the login node. Compute writes only
+# a local readiness request and waits for scratch release, never a Globus call.
+# RC2 return continues independently after the nearline copy releases this slot.
+"$py" "$here/fir_data_management.py" request-stage --run-dir "$run" --config "$policy"
+"$py" "$here/fir_data_management.py" wait-stage --run-dir "$run" --config "$policy"

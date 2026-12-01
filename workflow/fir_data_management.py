@@ -12,14 +12,16 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 
-VERSION = '1.2.2'
+VERSION = '1.3.0'
 HERE = Path(__file__).resolve().parent
+_CONTROLLERS = []  # Keep background Popen handles until they can be reaped.
 
 
 def read(path): return json.loads(Path(path).read_text())
@@ -474,17 +476,126 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False,return_only=False,
         return result
 
 
+def login_only():
+    if os.environ.get('SLURM_JOB_ID'):
+        raise ValueError('Globus coordination must start on the login node, outside Slurm; use the login/nohup storage entry')
+
+
+def request_stage(run):
+    run=Path(run);st=state(run)
+    receipt=st/'stage_request.json'
+    if not receipt.exists():save(receipt,dict(status='REQUESTED',recorded_at=now()))
+    return read(receipt)
+
+
+def wait_stage(run):
+    st=state(run);startup_deadline=time.monotonic()+60
+    while True:
+        for name in ('stage_released.json','returned.json'):
+            if (st/name).is_file():return read(st/name)
+        path=st/'login_controller.json'
+        if not path.exists():
+            if time.monotonic()>=startup_deadline:
+                raise ValueError('No login storage controller; start the maintained --watch entry on a login node, then resume storage only')
+            time.sleep(1);continue
+        controller=read(path)
+        if controller.get('status') in ('FAILED','COMPLETED'):
+            raise ValueError('Scratch staging did not complete: '+controller.get('error','login controller ended')+'; see '+controller['log'])
+        time.sleep(30)
+
+
+def start_controller(run,cfg,policy,mode='archive',retry_failed=False,analysis_job=None):
+    login_only();run=Path(run).resolve();inside(run,Path(cfg['scratch_root'])/'analysis')
+    st=state(run);st.mkdir(parents=True,exist_ok=True);(run/'logs').mkdir(exist_ok=True)
+    if (st/'returned.json').is_file():return read(st/'returned.json')
+    with (st/'.login_start.lock').open('a') as start_lock:
+        fcntl.flock(start_lock,fcntl.LOCK_EX)
+        with (st/'.login_controller.lock').open('a') as active:
+            try:fcntl.flock(active,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:return read(st/'login_controller.json')
+        log=run/'logs'/('storage-login-'+datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')+'.log')
+        command=['nohup',sys.executable,str(HERE/'fir_data_management.py'),'serve',
+                 '--run-dir',str(run),'--config',str(Path(policy).resolve()),'--mode',mode,'--log',str(log)]
+        if retry_failed:command.append('--retry-failed')
+        if analysis_job:command+=['--analysis-job',str(analysis_job)]
+        env=transfer_environment();env['PYTHONUNBUFFERED']='1';env.pop('SBATCH_DEPENDENCY',None)
+        with log.open('a') as stream:
+            process=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=stream,stderr=subprocess.STDOUT,
+                                     start_new_session=True,close_fds=True,env=env)
+        _CONTROLLERS[:]=[child for child in _CONTROLLERS if child.poll() is None]
+        _CONTROLLERS.append(process)
+        # Wait only for startup acknowledgment, never for analysis or transfer.
+        for _ in range(150):
+            path=st/'login_controller.json'
+            if path.is_file():
+                result=read(path)
+                if result.get('pid')==process.pid:return result
+            if process.poll() is not None:raise ValueError('Login controller could not start; see '+str(log))
+            time.sleep(.1)
+        raise ValueError('Login controller startup is unconfirmed; inspect '+str(log)+' before retrying')
+
+
+def serve_controller(run,cfg,mode='archive',retry_failed=False,analysis_job=None,log=None):
+    login_only();run=Path(run).resolve();st=state(run)
+    inside(run,Path(cfg['scratch_root'])/'analysis');st.mkdir(parents=True,exist_ok=True)
+    record=dict(status='RUNNING',phase='WAITING' if mode=='watch' else mode,mode=mode,
+                pid=os.getpid(),host=socket.gethostname(),started_at=now(),log=str(log))
+    with (st/'.login_controller.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        def update(**values):
+            record.update(values,updated_at=now());save(st/'login_controller.json',record)
+        update()
+        try:
+            if mode=='watch':
+                print('Waiting for the analysis stage request; Globus stays on the login node',flush=True)
+                while not (st/'stage_request.json').is_file():
+                    if analysis_job:
+                        try:
+                            p=subprocess.run(['sacct','-n','-X','-j',str(analysis_job),'--format=State','-P'],
+                                             capture_output=True,text=True,timeout=30)
+                        except (OSError,subprocess.TimeoutExpired):
+                            p=None  # A temporary accounting outage is not an analysis failure.
+                        if p is not None and p.returncode==0:
+                            states=[line.split('|')[0].split()[0].split('+')[0] for line in p.stdout.splitlines() if line.strip()]
+                            if any(s in ('COMPLETED','FAILED','CANCELLED','TIMEOUT','OUT_OF_MEMORY','NODE_FAIL','PREEMPTED') for s in states):
+                                raise ValueError('Analysis head ended before storage readiness; no transfer or cleanup started')
+                    else:
+                        ended=run/'state/controller_login_exit.txt'
+                        if ended.is_file() and ended.stat().st_mtime>=datetime.fromisoformat(record['started_at']).timestamp() and ended.read_text().strip()!='0':
+                            raise ValueError('Login analysis head ended before storage readiness; no transfer or cleanup started')
+                    update();time.sleep(30)
+            if mode!='return-only':
+                update(phase='STAGING')
+                result=transfer(run,cfg,True,stage_only=True)
+                save(st/'stage_released.json',dict(result,status='RELEASED',recorded_at=now()))
+            update(phase='RETURNING')
+            result=transfer(run,cfg,True,return_only=True,retry_failed=retry_failed)
+            update(status='COMPLETED',phase='RETURNED',exit_code=0)
+            return result
+        except Exception as error:
+            update(status='FAILED',error=str(error),exit_code=2)
+            raise
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','resolve-case','checkpoint','early-cleanup','retire-inputs','stage','transfer','retain'])
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['preflight','resolve-case','checkpoint','early-cleanup','retire-inputs','stage','transfer','retain','start','serve','request-stage','wait-stage'])
     p.add_argument('--run-dir',type=Path);p.add_argument('--case');p.add_argument('--config',required=True);p.add_argument('--apply',action='store_true')
     p.add_argument('--return-only',action='store_true',help='Reuse successful nearline staging; skip analysis/QC/scratch cleanup')
     p.add_argument('--retry-failed',action='store_true',help='Archive a terminal failed RC2 task and submit a new attempt')
+    p.add_argument('--mode',choices=['watch','archive','return-only'],default='archive')
+    p.add_argument('--analysis-job');p.add_argument('--log')
     a=p.parse_args();cfg=config(a.config)
-    if (a.return_only or a.retry_failed) and a.action!='transfer':p.error('Recovery flags require transfer action')
+    if a.return_only and a.action!='transfer':p.error('--return-only requires transfer action')
+    if a.retry_failed and a.action not in ('transfer','start','serve'):p.error('--retry-failed requires transfer/start/serve')
+    if a.action in ('preflight','stage','transfer','start','serve'):login_only()
     if a.case and a.run_dir:p.error('Choose --case or --run-dir')
     if a.case:a.run_dir=Path(resolve_case(a.case,cfg))
     if a.action!='preflight' and a.run_dir is None:p.error('--case or --run-dir is required for this action')
-    if a.action=='preflight':result=preflight(cfg)
+    if a.action=='start':result=start_controller(a.run_dir,cfg,a.config,a.mode,a.retry_failed,a.analysis_job)
+    elif a.action=='serve':result=serve_controller(a.run_dir,cfg,a.mode,a.retry_failed,a.analysis_job,a.log)
+    elif a.action=='request-stage':result=request_stage(a.run_dir)
+    elif a.action=='wait-stage':result=wait_stage(a.run_dir)
+    elif a.action=='preflight':result=preflight(cfg)
     elif a.action=='resolve-case':result=dict(run_directory=str(a.run_dir))
     elif a.action=='checkpoint':result=checkpoint(a.run_dir,cfg)
     elif a.action=='early-cleanup':result=early_cleanup(a.run_dir,cfg,a.apply)

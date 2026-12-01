@@ -11,7 +11,10 @@ printf '%s storage entry=%s job=%s\n' "$(date -u +%FT%TZ)" "${1:-}" "${SLURM_JOB
 trap 'result=$?; printf "%s storage exit=%s\n" "$(date -u +%FT%TZ)" "$result" >&2' EXIT
 if [[ "${1:-}" == --return-only ]]; then
   shift;run="${1:?existing run directory}";config="${2:?policy JSON}";shift 2
-  "$py" "$here/fir_data_management.py" transfer --run-dir "$run" --config "$config" --apply --return-only "$@"
+  "$py" "$here/fir_data_management.py" start --mode return-only --run-dir "$run" --config "$config" "$@"
+elif [[ "${1:-}" == --watch ]]; then
+  shift;run="${1:?existing run directory}";config="${2:?policy JSON}";shift 2
+  "$py" "$here/fir_data_management.py" start --mode watch --run-dir "$run" --config "$config" "$@"
 elif [[ "${1:-}" == --preflight ]]; then
   "$py" "$here/fir_data_management.py" preflight --config "${2:?policy JSON}"
 elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
@@ -19,7 +22,11 @@ elif [[ "${1:-}" == --existing || "${1:-}" == --existing-case ]]; then
   if [[ "$mode" == --existing-case ]]; then
     run="$($py "$here/fir_data_management.py" resolve-case --case "$run" --config "$config" | "$py" -c 'import json,sys;print(json.load(sys.stdin)["run_directory"])')"
   fi
-  "$py" "$here/fir_data_management.py" preflight --config "$config"
+  # The heavy existing-case QC entry may run on Slurm. Its independent login
+  # watcher owns all Globus commands; no compute-node preflight/API calls.
+  if [[ -z "${SLURM_JOB_ID:-}" ]]; then
+    "$py" "$here/fir_data_management.py" preflight --config "$config"
+  fi
   "$py" "$here/managed_native.py" existing-input --run-dir "$run" --config "$config"
   "$py" "$here/managed_native.py" existing-complete --run-dir "$run" --config "$config" "$@"
   # Historical source FASTQs may be gone; disclose missing raw QC, never infer it.
@@ -65,17 +72,13 @@ ROOTS
 elif [[ "${1:-}" == --stage ]]; then
   shift;run="${1:?run directory}";config="${2:?policy JSON}"
   if [[ -f "$run/state/data_management/returned.json" ]]; then exit 0; fi
-  "$py" "$here/fir_data_management.py" stage --run-dir "$run" --config "$config" --apply
-  if [[ -f "$run/state/data_management/return_job.txt" ]]; then
-    previous="$(cat "$run/state/data_management/return_job.txt")"
-    if [[ -n "$(squeue -h -j "$previous" -o '%i')" ]]; then exit 0; fi
+  if [[ -n "${SLURM_JOB_ID:-}" ]]; then
+    "$py" "$here/fir_data_management.py" request-stage --run-dir "$run" --config "$config"
+    "$py" "$here/fir_data_management.py" wait-stage --run-dir "$run" --config "$config"
+  else
+    "$py" "$here/fir_data_management.py" start --mode archive --run-dir "$run" --config "$config"
   fi
-  account="$($py -c 'import json,sys;print(json.load(open(sys.argv[1]))["account"])' "$config")"
-  job="$(sbatch --parsable --account="$account" --export=ALL \
-    --output="$run/logs/return-%j.out" --error="$run/logs/return-%j.err" \
-    "$here/run_data_management.sbatch" "$run" "$config")"
-  printf '%s\n' "${job%%;*}" > "$run/state/data_management/return_job.txt"
 else
   run="${1:?run directory}";config="${2:?policy JSON}"
-  "$py" "$here/fir_data_management.py" transfer --run-dir "$run" --config "$config" --apply
+  "$py" "$here/fir_data_management.py" start --mode return-only --run-dir "$run" --config "$config"
 fi
