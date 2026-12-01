@@ -24,9 +24,15 @@ fi
     exit 2
 }
 source "${WIGITS_SITE_ENV:-$HERE/conf/frontenac_paths.env}"
+# A managed stage is a distinct native invocation with the same scientific source.
+RUN_ROOT="${WIGITS_EXECUTION_ROOT:-$RUN_ROOT}"
+if [[ "${WIGITS_MANAGED_RUN:-0}" == 1 ]]; then unset WIGITS_LAB_QC_CONFIG; fi
+if [[ -n "${WIGITS_MANAGED_SOURCE:-}" ]]; then ONCO_SOURCE="$WIGITS_MANAGED_SOURCE"; fi
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load "$NEXTFLOW_MODULE" "$APPTAINER_MODULE"
 set -u
+# Submission-only dependencies must not constrain Nextflow child jobs.
+unset SBATCH_DEPENDENCY
 
 RUN_ID="${1:?usage: $0 <run_id> <samplesheet.csv> [extra args]}"
 SAMPLESHEET="$(readlink -f "${2:?usage: $0 <run_id> <samplesheet.csv> [extra args]}")"

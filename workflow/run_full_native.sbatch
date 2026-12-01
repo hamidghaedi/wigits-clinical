@@ -2,12 +2,16 @@
 #SBATCH --job-name=onco-full-native-head
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=8G
-#SBATCH --time=13-00:00:00
+#SBATCH --time=4-00:00:00
 set -euo pipefail
 PACKAGE="$(readlink -f "${1:?execution package required}")"
 RUN_ID="${2:?run ID required}"
 shift 2
 RUN_DIR="$(dirname "$PACKAGE")"
+
+if [[ -f "$PACKAGE/data_management.json" ]]; then
+    exec bash "$PACKAGE/workflow/run_managed_native.sh" "$PACKAGE" "$RUN_ID" "$@"
+fi
 
 # Original FASTQs are already staged. Keep one native row per lane and size
 # the libraries from the existing inputs; no BAM recovery or recovery receipts.
@@ -27,6 +31,8 @@ if [[ -z "${WIGITS_SITE_ENV:-}" ]]; then
 fi
 export WIGITS_WORKFLOW_DIR="$PACKAGE/workflow"
 source "$WIGITS_SITE_ENV"
+# A direct sbatch/site dependency belongs to this head, not its children.
+unset SBATCH_DEPENDENCY
 export ONCO_SOURCE="${ONCO_SOURCE:-$ONCO_SOURCE_DIR}" ONCO_REV=3.0.0 ONCO_GENOME=GRCh38_hmf
 site_final=()
 if [[ -n "${WIGITS_FINAL_CONFIG:-}" ]]; then

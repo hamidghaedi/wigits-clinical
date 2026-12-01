@@ -7,6 +7,7 @@ Oncoanalyser/source/reference bindings remain unchanged. See
 
 | Component | Bound version / identity |
 |---|---|
+| Maintained native intake and optional recovery | **native-intake/v1.3.0**; existing launcher selects native, neo-prepare, neo-predict or neo-review; adds supported tumour SAGE phase context and retains sorting/container isolation |
 | Upstream workflow | nf-core/oncoanalyser **3.0.0**, commit `7c74c87a43749952b38c9a18915947570f0595a0` |
 | Default installed source | **3.0.0-qlmp.2.2**, commit `05b8ec3ac953248d1f025528f03fe647c6f8ce30`; native analysis/eligibility plus [ORANGE source-value mapping](docs/ORANGE_SOURCE_VALUES.md) |
 | HMF reference bundle | **GRCh38, 3.0.0--8**, with the release's GRCh38_hmf genome/index configuration |
@@ -127,3 +128,62 @@ Frontenac (CAC, Queen's University): Slurm, accounts `def-hpcg6049_cpu` / `def-h
 have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for `TMPDIR` and
 `APPTAINER_TMPDIR`. Containers are shared from
 `containers/NXF_SINGULARITY_CACHEDIR/`.
+
+Fir storage management component: native-intake/v1.4.0 candidate. Native tools and scientific resources remain pinned as v1.3.0; see docs/FIR_DATA_MANAGEMENT.md.
+
+## Minimum RNA laboratory QC component
+
+`native-intake/v1.5.0` on `codex/rna-laboratory-qc` adds the standards-minimum
+RNA QC stage and retained-metric run aggregation to the explicit managed route.
+No full Phase1 software-suite recreation or main/default scientific-route
+change. See [component release](docs/releases/native-intake-v1.5.0.md).
+
+## Additional RSeQC RNA QC component
+
+Owner direction adds the seven documented nf-core/rnaseq RSeQC modules through
+`native-intake/v1.6.0` / `codex/rseqc-rna-qc`, on the v1.5.0 minimum-QC base.
+No native caller/reference/selection or MOHCCN threshold change. See
+[component release](docs/releases/native-intake-v1.6.0.md).
+
+`native-intake/v1.6.1` corrects project group/setgid retention and retries RNA
+report delivery from current retained metrics; scientific resources are unchanged.
+See [release notes](docs/releases/native-intake-v1.6.1.md).
+
+`native-intake/v1.6.2` reuses unchanged compact deliverables and atomically
+replaces changed files/project JSON receipts; exact copy paths are reported on
+error. No scientific/QC/resource policy changes. See [release notes](docs/releases/native-intake-v1.6.2.md).
+
+## Explicit native runtime recovery
+
+`runtime-recovery/v0.5.0` on `codex/esvee-depth-recovery` adds an opt-in
+JDK17 binding for ESVEE2.0.1 and input-sized RNA-sort time through the existing
+monitoring launcher. It preserves the frozen native package and is independent
+of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
+
+Runtime recovery patch `runtime-recovery/v0.5.1` restores the Java shim execute
+permission after actual worker transfer; v0.5.0 runtime/resource behavior remains.
+
+## Scratch runtime output and local RNA sort
+
+`native-intake/v1.7.0` integrates the tested v1.6.2 retention base and
+runtime-recovery/v0.5.1. Fir's explicit `output_root` redirects compact
+deliverables and DNA/RNA QC writes to scratch while retaining legacy project QC
+as read-only input. RNA input-v6 keeps64 sort CPUs, sizes RAM/time/buffers from
+the actual unsorted BAM and executes the native sort on Slurm node-local disk.
+The Java17 ESVEE recovery and original native scientific inputs remain pinned.
+See docs/releases/native-intake-v1.7.0.md.
+
+`native-intake/v1.7.1` changes only managed Globus CLI deadlines: one shared
+`globus_timeout_seconds` policy field defaults to300seconds for identity, root
+and transfer/status calls. Valid slow startup no longer hits a60-second limit;
+authentication/transfer errors and custody gates remain. See
+docs/releases/native-intake-v1.7.1.md. Existing v1.7.0 native jobs keep their
+identical RNA sort/runtime behavior and are not interrupted.
+
+`native-intake/v1.7.2` adds storage-only RC2 return recovery: permission-aware
+Globus polling/cancellation, explicit terminal-task retry with preserved attempts,
+23-hour transfer budget under the standard24-hour Slurm allocation and immediate
+progress logs. `--return-only ... --retry-failed` reuses successful nearline staging
+without native/QC reruns or scratch cleanup. Whole-task success remains required
+for nearline deletion. Scientific source and running/frozen packages are unchanged.
+See docs/releases/native-intake-v1.7.2.md.

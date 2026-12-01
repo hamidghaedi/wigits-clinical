@@ -9,10 +9,11 @@ module load nextflow/26.04.4
 set -u
 repo=$(readlink -f "${1:?repository required}")
 out=$(readlink -m "${2:?new output directory required}")
+recovery="${3:-}"
 mkdir -p "$out"
-python3 - "$repo" "$out" <<'PY'
-import importlib.util,json,pathlib,sys
-repo,out=map(pathlib.Path,sys.argv[1:]);inputs=out/'inputs';inputs.mkdir(exist_ok=False)
+python3 - "$repo" "$out" "$recovery" <<'PY'
+import importlib.util,json,pathlib,sys,math
+repo,out=map(pathlib.Path,sys.argv[1:3]);recovery=sys.argv[3];inputs=out/'inputs';inputs.mkdir(exist_ok=False)
 spec=importlib.util.spec_from_file_location('res',repo/'workflow/build_input_resources.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 expected={}
@@ -24,11 +25,16 @@ for sample,sizes in [('S',[6,100,40,50]),('L',[63,1633,167,299])]:
         expected[sample+'.'+stage+'.tsv']=m.rna_allocation(stage,int(gib*1024**3))
 (out/'expected.json').write_text(json.dumps(expected,indent=2)+'\n')
 (out/'rna.config').write_text(m.render_rna_config())
-(out/'canary.config').write_text("process.executor='local'\nprocess.maxForks=1\nexecutor.cpus=128\nexecutor.memory=1024.GB\n")
+(out/'canary.config').write_text("process.executor='local'\nprocess.maxForks=1\nexecutor.cpus=128\nexecutor.memory=1024.GB\nprocess { withName: '.*:READ_ALIGNMENT_RNA:SAMTOOLS_SORT' { scratch=false; beforeScript='' } }\n")
 PY
 cd "$out"
 export NXF_OPTS='-Xms1g -Xmx4g' NXF_ANSI_LOG=false
-nextflow run "$repo/tests/test_rna_resource_config.nf" -c "$out/rna.config" -c "$out/canary.config" \
+recovery_args=()
+if [[ -n "$recovery" ]]; then
+  export WIGITS_RECOVERY_WORKFLOW="$repo/workflow"
+  recovery_args=(-c "$recovery")
+fi
+nextflow run "$repo/tests/test_rna_resource_config.nf" -c "$out/rna.config" "${recovery_args[@]}" -c "$out/canary.config" \
     --inputs "$out/inputs" --outdir "$out/results" -work-dir "$out/work" > "$out/nextflow.log" 2>&1
 python3 - "$out" <<'PY'
 import json,pathlib,sys
@@ -37,6 +43,9 @@ for name,spec in expected.items():
     found=list(map(int,(out/'results'/name).read_text().split()))
     wanted=[spec[k] for k in ['cpus','memory_gb','time_hours']]
     assert found==wanted,(name,found,wanted)
+    if name.endswith('.SAMTOOLS_SORT.tsv'):
+        args=(out/'results'/name.replace('.SAMTOOLS_SORT.tsv','.sort_args.txt')).read_text().strip()
+        assert args=='-m '+str(spec['sort_mib_per_thread'])+'M',(args,spec)
     observed[name]=found
 (out/'completion.json').write_text(json.dumps(dict(status='PASS',scope='metadata-only task directive resolution under Slurm',observed=observed),indent=2)+'\n')
 for p in (out/'inputs').iterdir():p.unlink()  # Only this canary's sparse synthetic files.

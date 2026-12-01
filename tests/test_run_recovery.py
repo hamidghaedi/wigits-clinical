@@ -22,7 +22,7 @@ class RecoveryTests(unittest.TestCase):
                             '--native-source','/synthetic/oncoanalyser'],check=True)
             config=(out/'recovery.config').read_text()
             self.assertIn('--READ_NAME_REGEX null',config)
-            self.assertIn('RNA input-v5',config)
+            self.assertIn('RNA input-v6',config)
             self.assertNotIn('BWAMEM2',config)
             self.assertNotIn('REDUX',config)
             args=shlex.split((out/'resume_command.sh').read_text().split('exec ',1)[1])
