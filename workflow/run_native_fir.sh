@@ -12,7 +12,7 @@ while (($#)); do
         --controller) controller="${2:?slurm or login required}"; shift 2 ;;
         --manifest) manifest="${2:?CSV required}"; shift 2 ;;
         --config) config="${2:?site.env required}"; shift 2 ;;
-        --entry) entry="${2:?native, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
+        --entry) entry="${2:?native, optional, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
         --run-dir) original_run="${2:?original native run root required}"; shift 2 ;;
         --workflow-dir) recovery_workflow="${2:?pinned workflow directory required}"; shift 2 ;;
         --storage-policy) storage_policy="${2:?storage policy JSON required}"; shift 2 ;;
@@ -24,7 +24,7 @@ while (($#)); do
         --resume) resume=true; shift ;;
         -h|--help)
             echo 'Usage: run_native_fir.sh [--task-config recovery.config with --resume] --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
-            echo 'Or: run_native_fir.sh --entry neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
+            echo 'Or: run_native_fir.sh --entry optional|neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
             echo 'Native recovery: --resume --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--storage-policy POLICY] [--task-config CONFIG]'
             exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
@@ -42,12 +42,15 @@ case "$entry" in
         [[ -z "$storage_policy" || -n "$recovery_workflow" ]] || { echo '--storage-policy requires explicit --workflow-dir' >&2;exit 2; }
         manifest="$(readlink -f "${manifest:?Use --manifest}")"
         config="$(readlink -f "${config:?Use --config}")" ;;
-    neo-prepare|neo-predict|neo-review)
+    optional|neo-prepare|neo-predict|neo-review)
         [[ -z "$storage_policy" ]] || { echo '--storage-policy is for native resumes' >&2;exit 2; }
         [[ -z "$manifest$config" && "$blood_ch" == false ]] || { echo 'Optional entries reuse --run-dir package/site.env and options' >&2; exit 2; }
         original_run="$(readlink -f "${original_run:?Use --run-dir}")"
         recovery_workflow="$(readlink -f "${recovery_workflow:?Use --workflow-dir for the new pinned source}")"
         config="$original_run/package/site.env"
+        if [[ "$entry" == optional && -n "$existing_predictions$existing_export" ]]; then
+            echo "Optional recovery uses its original selected configuration, without an existing export/prediction override" >&2; exit 2
+        fi
         if [[ "$entry" == neo-prepare ]]; then
             [[ -z "$existing_export" ]] || { echo '--existing-export is for prediction/review' >&2; exit 2; }
         elif [[ -n "$existing_export" ]]; then
@@ -104,7 +107,14 @@ if [[ -n "$dependency" ]]; then
     dependency_args=(--dependency="$dependency")
 fi
 if [[ "$entry" != native ]]; then
-    recovery="$original_run/extensions/recovery/native-intake-v1.3.0/$entry"
+    if [[ -f "$original_run/state/head_job.txt" ]]; then
+        native_head="$(cat "$original_run/state/head_job.txt")"
+        active_heads="$(squeue -h -u "$(id -un)" -o '%i')"
+        if grep -Fxq "$native_head" <<< "$active_heads"; then
+            echo "Original controller $native_head is still active; keep it running" >&2; exit 2
+        fi
+    fi
+    recovery="$original_run/extensions/recovery/native-intake-v1.9.0/$entry"
     mkdir -p "$original_run/logs" "$recovery/state"
     if [[ -f "$recovery/state/head_job.txt" ]]; then
         $resume || { echo 'Already submitted; use --resume after the previous recovery head ends' >&2; exit 2; }

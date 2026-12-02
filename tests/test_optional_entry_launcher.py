@@ -39,6 +39,24 @@ class OptionalEntryLauncherTests(unittest.TestCase):
             '--run-dir',str(self.run),'--workflow-dir',str(self.workflow),*extra],
             env=self.env,text=True,capture_output=True)
 
+    def test_optional_recovery_submits_only_extensions_and_preserves_native_head(self):
+        result=self.launch('optional')
+        self.assertEqual(result.returncode,0,result.stderr)
+        args=json.loads(self.capture.read_text())['args']
+        self.assertIn('optional',args)
+        self.assertIn(str(self.workflow/'run_optional_recovery.sbatch'),args)
+        self.assertNotIn('run_full_native.sbatch',' '.join(args))
+        self.assertEqual((self.run/'state/head_job.txt').read_text(),'777\n')
+        self.assertTrue((self.run/'extensions/recovery/native-intake-v1.9.0/optional/state/head_job.txt').is_file())
+
+    def test_original_running_controller_blocks_optional_recovery(self):
+        script=self.root/'bin/squeue'
+        script.write_text('#!/bin/sh\necho 777\n')
+        result=self.launch('optional')
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('still active',result.stderr)
+        self.assertFalse(self.capture.exists())
+
     def test_prediction_uses_pinned_recovery_source_and_preserves_native_receipt(self):
         result = self.launch()
         self.assertEqual(result.returncode,0,result.stderr)
@@ -49,7 +67,7 @@ class OptionalEntryLauncherTests(unittest.TestCase):
         self.assertIn('--time=1-00:00:00',args)
         self.assertIsNone(capture['dependency'])
         self.assertEqual((self.run/'state/head_job.txt').read_text(),'777\n')
-        recovery=self.run/'extensions/recovery/native-intake-v1.3.0/neo-predict/state'
+        recovery=self.run/'extensions/recovery/native-intake-v1.9.0/neo-predict/state'
         self.assertEqual((recovery/'head_job.txt').read_text(),'12345\n')
         self.assertEqual((recovery/'entry.txt').read_text(),'neo-predict\n')
 

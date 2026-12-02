@@ -117,3 +117,28 @@ For explicitly selected Fir storage-managed packages, see [Fir data management](
 Narval offline compute startup uses [v1.3.1](releases/native-intake-v1.3.1.md): NXF_OFFLINE=true and the reusable startup probe. Old packages can resume with that environment exported; no layout or scientific changes.
 
 For optional Tower/Seqera monitoring, see [monitoring commands](SEQERA_MONITORING.md). Narval uses a persistent login controller; all scientific tasks remain on Slurm.
+
+
+## Recover selected optional branches after native completion
+
+Use native-intake/v1.9.0 or later when both selected CH/neo branches need
+recovery. Set `workflow` to the pinned released workflow directory and `run`
+to the existing original execution directory, then:
+
+```bash
+bash "$workflow/run_native_fir.sh" --entry optional \
+  --run-dir "$run" --workflow-dir "$workflow"
+```
+
+The original `package/optional_extensions.json` selects the branches. A native
+completion receipt is required. The launcher refuses a live original controller
+and never invokes native alignment/calling. Outputs and receipts go under
+`extensions/recovery/native-intake-v1.9.0/optional/`; original results remain.
+The entry is suitable after native bulk cleanup because it reads retained final
+products. Use `--resume` only to retry this same recovery's own cache after its
+head ends. Existing completed CH/neo products are not overwritten; if only neo
+needs recovery, use the narrower neo entries to avoid recalculating CH.
+
+The metadata reader eagerly materializes nested JSON and copies each branch's
+metadata before task hashing. Caller settings, native products and reporting
+prose are unchanged. See [release/validation](releases/native-intake-v1.9.0.md).

@@ -209,3 +209,7 @@ scientific intake on later storage retries, and completed per-case QC precedes
 retirement of the exact consumed FASTQ replicas. Warm BAM/work cleanup still
 requires complete nearline success; nearline cleanup requires complete RC2
 success. No source package or completed analytical task is replaced.
+
+## native-intake/v1.9.0
+
+Optional eager JSON/deep branch copies; reusable both-branch optional-only recovery. Native scientific resources and in-flight packages unchanged. See docs/releases/native-intake-v1.9.0.md.

@@ -79,15 +79,17 @@ process NEO_PREDICT {
 workflow OPTIONAL_EXTENSIONS {
     if (!params.plan || !params.outdir) error 'Supply --plan and --outdir'
     def planFile = file(params.plan, checkIfExists: true)
-    def plan = new groovy.json.JsonSlurper().parse(planFile.toFile())
-    def cases = Channel.fromList(plan.cases)
-    BLOOD_CH(cases.filter { it.blood_ch.status == 'READY' }.map { tuple(it, planFile) })
-    NEO_PREPARE(cases.filter { it.rna_neoantigens.status == 'READY' }.map { tuple(it, planFile) })
+    def plan = OptionalMetadata.readJson(planFile)
+    def selected = params.case_id ? plan.cases.findAll { it.case_id == params.case_id } : plan.cases
+    if (params.case_id && selected.size() != 1) error 'Select exactly one configured case'
+    def cases = Channel.fromList(selected)
+    BLOOD_CH(cases.filter { it.blood_ch.status == 'READY' }.map { tuple(OptionalMetadata.copyCase(it), planFile) })
+    NEO_PREPARE(cases.filter { it.rna_neoantigens.status == 'READY' }.map { tuple(OptionalMetadata.copyCase(it), planFile) })
     def predictions = NEO_PREPARE.out.prepared.map { meta, prepared ->
-        def taskMeta = new groovy.json.JsonSlurper().parse(prepared.resolve('task_metadata.json').toFile())
+        def taskMeta = OptionalMetadata.readJson(prepared.resolve('task_metadata.json'))
         tuple(meta, prepared, taskMeta)
     }.filter { meta, prepared, taskMeta -> taskMeta.status == 'PREPARED' }
-     .map { meta, prepared, taskMeta -> tuple(meta, prepared, taskMeta.resources, planFile) }
+     .map { meta, prepared, taskMeta -> tuple(OptionalMetadata.copyCase(meta), prepared, OptionalMetadata.copyCase(taskMeta.resources), planFile) }
     NEO_PREDICT(predictions)
 }
 
@@ -114,14 +116,14 @@ workflow REVIEW_EXISTING_NEO {
     if (!params.plan || !params.outdir || !params.case_id || !params.existing_predictions || !params.existing_export)
         error 'Supply --plan, --outdir, --case_id, --existing_predictions and --existing_export'
     def planFile = file(params.plan, checkIfExists: true)
-    def plan = new groovy.json.JsonSlurper().parse(planFile.toFile())
+    def plan = OptionalMetadata.readJson(planFile)
     def matches = plan.cases.findAll { it.case_id == params.case_id }
     if (matches.size() != 1) error 'Select exactly one configured case'
     def meta = matches[0]
     def prediction = file(params.existing_predictions, checkIfExists: true)
     def prepared = file(params.existing_export, checkIfExists: true)
     def scores = prediction.resolve("pvacseq/MHC_Class_I/${meta.tumour_sample}.all_epitopes.tsv")
-    NEO_REVIEW(Channel.of(tuple(meta, prediction, prepared, scores.size() / (1024d*1024d*1024d), planFile)))
+    NEO_REVIEW(Channel.of(tuple(OptionalMetadata.copyCase(meta), prediction, prepared, scores.size() / (1024d*1024d*1024d), planFile)))
 }
 
 // Recovery deliberately has no BLOOD_CH or NEO_PREPARE invocation. Completed
@@ -130,15 +132,15 @@ workflow PREDICT_EXISTING_NEO {
     if (!params.plan || !params.outdir || !params.case_id || !params.existing_export)
         error 'Supply --plan, --outdir, --case_id and --existing_export'
     def planFile = file(params.plan, checkIfExists: true)
-    def plan = new groovy.json.JsonSlurper().parse(planFile.toFile())
+    def plan = OptionalMetadata.readJson(planFile)
     def matches = plan.cases.findAll { it.case_id == params.case_id }
     if (matches.size() != 1) error 'Select exactly one configured case'
     def meta = matches[0]
     if (meta.rna_neoantigens.status != 'READY') error 'RNA neoantigens are not ready in the bound plan'
     def prepared = file(params.existing_export, checkIfExists: true)
-    def taskMeta = new groovy.json.JsonSlurper().parse(prepared.resolve('task_metadata.json').toFile())
+    def taskMeta = OptionalMetadata.readJson(prepared.resolve('task_metadata.json'))
     if (taskMeta.status != 'PREPARED') error 'Supply a successfully prepared export'
-    NEO_PREDICT(Channel.of(tuple(meta, prepared, taskMeta.resources, planFile)))
+    NEO_PREDICT(Channel.of(tuple(OptionalMetadata.copyCase(meta), prepared, OptionalMetadata.copyCase(taskMeta.resources), planFile)))
 }
 
 // Rebuild derivative export from completed native small products only. Does
@@ -147,9 +149,9 @@ workflow PREPARE_EXISTING_NEO {
     if (!params.plan || !params.outdir || !params.case_id)
         error 'Supply --plan, --outdir and --case_id'
     def planFile = file(params.plan, checkIfExists: true)
-    def plan = new groovy.json.JsonSlurper().parse(planFile.toFile())
+    def plan = OptionalMetadata.readJson(planFile)
     def matches = plan.cases.findAll { it.case_id == params.case_id }
     if (matches.size() != 1) error 'Select exactly one configured case'
     if (matches[0].rna_neoantigens.status != 'READY') error 'RNA neoantigens are not ready in the bound plan'
-    NEO_PREPARE(Channel.of(tuple(matches[0], planFile)))
+    NEO_PREPARE(Channel.of(tuple(OptionalMetadata.copyCase(matches[0]), planFile)))
 }

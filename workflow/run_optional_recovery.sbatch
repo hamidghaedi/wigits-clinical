@@ -8,11 +8,11 @@ set -euo pipefail
 unset SBATCH_DEPENDENCY
 HERE="${WIGITS_RECOVERY_WORKFLOW:?Export the new pinned workflow directory with sbatch}"
 RUN="$(readlink -f "${1:?original native run root required}")"
-ENTRY="${2:?neo-prepare, neo-predict or neo-review required}"
+ENTRY="${2:?optional, neo-prepare, neo-predict or neo-review required}"
 PREDICTIONS="${3:-}"
 EXPORT="${4:-}"
-case "$ENTRY" in neo-prepare|neo-predict|neo-review) ;; *) echo 'Unsupported optional entry' >&2; exit 2 ;; esac
-RECOVERY="$RUN/extensions/recovery/native-intake-v1.3.0/$ENTRY"
+case "$ENTRY" in optional|neo-prepare|neo-predict|neo-review) ;; *) echo 'Unsupported optional entry' >&2; exit 2 ;; esac
+RECOVERY="$RUN/extensions/recovery/native-intake-v1.9.0/$ENTRY"
 source "$RUN/package/site.env"
 unset SBATCH_DEPENDENCY
 set +u
@@ -34,13 +34,14 @@ PY
 )"
 extra=()
 case "$ENTRY" in
+    optional) export WIGITS_EXTENSIONS_ENTRY=OPTIONAL_EXTENSIONS ;;
     neo-prepare) export WIGITS_EXTENSIONS_ENTRY=PREPARE_EXISTING_NEO ;;
     neo-predict) export WIGITS_EXTENSIONS_ENTRY=PREDICT_EXISTING_NEO ;;
     neo-review)
         export WIGITS_EXTENSIONS_ENTRY=REVIEW_EXISTING_NEO
         extra=(--existing_predictions "${PREDICTIONS:?Completed prediction directory required}") ;;
 esac
-if [[ "$ENTRY" != neo-prepare ]]; then
+if [[ "$ENTRY" == neo-predict || "$ENTRY" == neo-review ]]; then
     extra+=(--existing_export "${EXPORT:-$RUN/extensions/results/$case_id/neo_export}")
 fi
 export WIGITS_EXTENSIONS_PRIOR_RESULTS="$RUN/extensions/results"
