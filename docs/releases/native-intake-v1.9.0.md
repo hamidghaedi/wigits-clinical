@@ -17,7 +17,11 @@ Routine original-FASTQ runs also receive the eager/independent metadata fix when
 new packages explicitly select this release. Running/frozen packages are unchanged.
 
 Validation:333 Python unit tests pass (3 existing skips); shell syntax checks
-pass. Slurm metadata validation is recorded after execution. The canary parses an existing real metadata plan, asserts no lazy
+pass. Slurm12526450 completes0:0 in27s from pushed4add542. Eager nested-map and
+branch-copy assertions pass; three actual-entry stub runs complete9/9 tasks. The canary parses an existing real metadata plan, asserts no lazy
 objects or nested branch aliases, then runs the production optional entry three
 times with local stub commands (9tasks), without accessing BAMs or generating
 scientific results. Full-size optional recovery remains a separate execution.
+
+Full-size KQ0020 recovery is submitted separately using retained native products.
+No running package or scientific threshold was changed by the source test.
