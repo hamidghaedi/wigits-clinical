@@ -213,3 +213,5 @@ success. No source package or completed analytical task is replaced.
 ## native-intake/v1.9.0
 
 Optional eager JSON/deep branch copies; reusable both-branch optional-only recovery. Native scientific resources and in-flight packages unchanged. See docs/releases/native-intake-v1.9.0.md.
+
+Frontenac scheduling safeguard: **native-intake/v1.9.1**, based on v1.9.0, excludes frnt130 for new controller and analytical submissions. Other site profiles and frozen executions retain their bindings. See [release note](docs/releases/native-intake-v1.9.1.md).

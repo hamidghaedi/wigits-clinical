@@ -17,6 +17,42 @@ class LauncherConfigTests(unittest.TestCase):
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout, expected)
 
+    def test_frontenac_exclusions_are_exported_merged_and_idempotent(self):
+        config = Path(__file__).resolve().parents[1] / 'workflow/conf/frontenac_paths.env'
+        base = {k: v for k, v in os.environ.items() if k != 'WIGITS_SLURM_EXCLUDE_NODES'}
+        for supplied, expected in [('', 'frnt130'), ('frnt107', 'frnt107,frnt130'),
+                                   ('frnt107,frnt130', 'frnt107,frnt130')]:
+            env = dict(base, WIGITS_SLURM_EXCLUDE_NODES=supplied)
+            command = 'source "$1"; source "$1"; env | sed -n "s/^WIGITS_SLURM_EXCLUDE_NODES=//p"'
+            result = subprocess.run(['bash', '-c', command, 'bash', str(config)],
+                                    env=env, check=True, capture_output=True, text=True)
+            self.assertEqual(result.stdout.strip(), expected)
+
+    def test_frontenac_native_controller_receives_site_exclusions(self):
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp); workflow = folder/'workflow'; workflow.mkdir()
+            (workflow/'run_full_native.sbatch').touch()
+            manifest = folder/'samples.csv'; manifest.write_text('synthetic supplied manifest\n')
+            site = folder/'site.env'
+            site.write_text('source '+str(root/'workflow/conf/frontenac_paths.env')+'\n'
+                + 'RUN_ROOT='+str(folder/'runs')+'\nWIGITS_RUN_ID=SITE_CANARY\n'
+                + 'WIGITS_WORKFLOW_DIR='+str(workflow)+'\n')
+            commands = folder/'bin'; commands.mkdir()
+            stub = commands/'sbatch'
+            stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE"\necho 12345\n')
+            stub.chmod(0o755)
+            env = {k:v for k,v in os.environ.items() if not k.startswith(('WIGITS_', 'SBATCH_')) and k!='BASH_ENV'}
+            env.update(PATH=str(commands)+os.pathsep+env['PATH'], CAPTURE=str(folder/'captured.txt'))
+            result = subprocess.run(['bash', str(root/'workflow/run_native_fir.sh'),
+                '--manifest',str(manifest),'--config',str(site)],env=env,text=True,capture_output=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            args=(folder/'captured.txt').read_text().splitlines()
+            self.assertIn('--exclude=frnt130',args)
+            self.assertIn('--account=def-hpcg6049_cpu',args)
+            self.assertIn('--time=4-00:00:00',args)
+            self.assertFalse(any(arg.startswith('--partition') for arg in args))
+
     def test_checkout_and_slurm_spool_paths(self):
         launcher = Path(__file__).resolve().parents[1] / "workflow/run_oncoanalyser_frontenac.sh"
         prefix = launcher.read_text().split("source /cvmfs/", 1)[0]

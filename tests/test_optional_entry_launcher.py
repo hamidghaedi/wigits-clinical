@@ -49,6 +49,16 @@ class OptionalEntryLauncherTests(unittest.TestCase):
         self.assertEqual((self.run/'state/head_job.txt').read_text(),'777\n')
         self.assertTrue((self.run/'extensions/recovery/native-intake-v1.9.0/optional/state/head_job.txt').is_file())
 
+    def test_frontenac_optional_controller_receives_site_exclusions(self):
+        site=self.run/'package/site.env'
+        site.write_text('source '+str(ROOT/'workflow/conf/frontenac_paths.env')+'\nSLURM_ACCOUNT_CPU=synthetic\n')
+        self.env.pop('WIGITS_SLURM_EXCLUDE_NODES',None)
+        result=self.launch('optional')
+        self.assertEqual(result.returncode,0,result.stderr)
+        args=json.loads(self.capture.read_text())['args']
+        self.assertIn('--exclude=frnt130',args)
+        self.assertIn('--account=synthetic',args)
+
     def test_original_running_controller_blocks_optional_recovery(self):
         script=self.root/'bin/squeue'
         script.write_text('#!/bin/sh\necho 777\n')

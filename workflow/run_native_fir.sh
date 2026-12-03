@@ -76,6 +76,11 @@ if [[ "$controller" == login ]]; then
     }
 fi
 source "$config"
+# Site-local scheduler policy applies to native and optional controller jobs.
+exclude_args=()
+if [[ -n "${WIGITS_SLURM_EXCLUDE_NODES:-}" ]]; then
+    exclude_args=(--exclude="$WIGITS_SLURM_EXCLUDE_NODES")
+fi
 entry_workflow="${WIGITS_WORKFLOW_DIR:-$recovery_workflow}"
 unset WIGITS_RUNTIME_WORKFLOW WIGITS_RESUME_STORAGE_POLICY
 if [[ "$entry" == native && -n "$recovery_workflow" ]]; then
@@ -121,7 +126,7 @@ if [[ "$entry" != native ]]; then
         previous="$(cat "$recovery/state/head_job.txt")"
         [[ -z "$(squeue -h -j "$previous" -o '%i')" ]] || { echo "Recovery head $previous is still active" >&2; exit 2; }
     fi
-    job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${dependency_args[@]}" \
+    job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${exclude_args[@]}" "${dependency_args[@]}" \
         --job-name="${original_run##*/}-$entry" --chdir="$original_run" \
         --output="$original_run/logs/$entry-%j.out" --error="$original_run/logs/$entry-%j.err" \
         --export="ALL,WIGITS_RECOVERY_WORKFLOW=$recovery_workflow" \
@@ -255,7 +260,7 @@ if [[ "$controller" == login ]]; then
     printf '%s\n' "$status" > "$run_dir/state/controller_login_exit.txt"
     exit "$status"
 fi
-job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${dependency_args[@]}" \
+job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${exclude_args[@]}" "${dependency_args[@]}" \
     --job-name="$WIGITS_RUN_ID" --chdir="$run_dir" \
     --output="$run_dir/logs/head-%j.out" --error="$run_dir/logs/head-%j.err" \
     --export="ALL,WIGITS_SITE_ENV=$package/site.env,WIGITS_WORKFLOW_DIR=$WIGITS_WORKFLOW_DIR" \
