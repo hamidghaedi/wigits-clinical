@@ -34,6 +34,12 @@ failures finish with an error. maxRetries remains one. No scheduler mutation or
 new monitoring daemon is used. Task-local diagnostic files retain job/node,
 effective CPU/RAM/time and classification evidence.
 
+Before optional execution first starts, a Fir recovery selects the current
+tested CH/neo metadata dispatcher with the frozen original options. That source
+choice is persisted. Any existing optional cache retains its original source;
+completed optional work is never switched to another pipeline. The temporary
+Fir placement policy also applies to these optional children.
+
 The overlay changes scheduler directives and beforeScript only. Scientific
 commands remain unchanged to preserve task-cache identities. Existing explicit
 Java17 ESVEE and node-local RNA-sort recovery are included unchanged. The

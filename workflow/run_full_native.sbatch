@@ -79,8 +79,23 @@ PY
     set -u
     # A downstream failure has its own nonzero exit and status; it never erases
     # the native completion receipt or causes alignment to be repeated.
-    bash "$PACKAGE/workflow/run_optional_extensions.sh" \
-        "$PACKAGE/optional_extensions.json" "$RUN_DIR/extensions"
+    optional_home="$PACKAGE/workflow"
+    optional_args=()
+    if [[ "${WIGITS_FIR_RECOVERY_SITE:-}" == fir && -n "$RESUME_RUNTIME" ]]; then
+        # Select current metadata fan-out only before optional execution starts.
+        # Preserve that selection on later resumes; never switch an existing cache.
+        choice="$RUN_DIR/state/optional_execution_workflow.txt"
+        if [[ -f "$choice" ]]; then
+            optional_home="$(cat "$choice")"
+        elif [[ ! -d "$RUN_DIR/extensions/.nextflow/cache" && ! -f "$RUN_DIR/extensions/logs/trace.tsv" && ! -f "$RUN_DIR/extensions/state/status.json" ]]; then
+            optional_home="$RESUME_RUNTIME"
+        fi
+        [[ -f "$optional_home/run_optional_extensions.sh" ]] || { echo 'Pinned optional execution source is missing' >&2;exit 2; }
+        [[ -f "$choice" ]] || printf '%s\n' "$optional_home" > "$choice"
+        optional_args=(-c "$RESUME_RUNTIME/conf/fir_recovery_placement.config")
+    fi
+    bash "$optional_home/run_optional_extensions.sh" \
+        "$PACKAGE/optional_extensions.json" "$RUN_DIR/extensions" "${optional_args[@]}"
 fi
 
 # A legacy resume keeps the original scientific wrapper/resources/work/cache.

@@ -113,4 +113,27 @@ class LegacyResumeTests(unittest.TestCase):
         self.assertEqual(result.returncode,2)
         self.assertIn('cannot run on another site',result.stderr)
 
+    def test_fir_new_optional_execution_uses_current_metadata_and_persists_source(self):
+        record='import json,os,sys\nfrom pathlib import Path\nwith Path(os.environ["CALLS"]).open("a") as f:f.write(json.dumps(sys.argv[1:])+"\\n")\n'
+        (self.runtime/'run_optional_extensions.sh').write_text('python3 - current-optional "$@" <<\'PY\'\n'+record+'PY\n')
+        result,calls=self.execute(WIGITS_FIR_RECOVERY_SITE='fir')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual([r[0] for r in calls],['--samplesheet','native','current-optional','native-complete','complete','storage'])
+        choice=self.run/'state/optional_execution_workflow.txt'
+        self.assertEqual(choice.read_text().strip(),str(self.runtime))
+        self.assertIn(str(self.runtime/'conf/fir_recovery_placement.config'),calls[2])
+        (self.run/'extensions/.nextflow/cache').mkdir(parents=True)
+        self.log.unlink()
+        result,calls=self.execute(WIGITS_FIR_RECOVERY_SITE='fir')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(calls[2][0],'current-optional')
+        self.assertEqual(self.keep.read_bytes(),b'completed-bam-must-stay')
+
+    def test_fir_existing_optional_cache_keeps_its_original_execution_source(self):
+        (self.run/'extensions/.nextflow/cache').mkdir(parents=True)
+        result,calls=self.execute(WIGITS_FIR_RECOVERY_SITE='fir')
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        self.assertEqual(calls[2][0],'optional')
+        self.assertEqual((self.run/'state/optional_execution_workflow.txt').read_text().strip(),str(self.package/'workflow'))
+
 if __name__=='__main__':unittest.main()
