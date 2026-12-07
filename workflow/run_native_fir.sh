@@ -126,6 +126,12 @@ fi
 dependency="${dependency:-${SBATCH_DEPENDENCY:-}}"
 unset SBATCH_DEPENDENCY
 dependency_args=()
+# Globus source delivery may omit execute bits. Narval's site-selected Java shim
+# must be executable before any task or offline startup is launched.
+if [[ "${WIGITS_SITE_CONFIG:-}" == */narval.config ]]; then
+    [[ -f "$WIGITS_WORKFLOW_DIR/esvee_java17.sh" ]] || { echo 'Narval Java17 shim missing' >&2;exit 2; }
+    chmod u+x "$WIGITS_WORKFLOW_DIR/esvee_java17.sh"
+fi
 if [[ -n "$dependency" ]]; then
     dependency_args=(--dependency="$dependency")
 fi

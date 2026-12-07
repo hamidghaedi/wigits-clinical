@@ -96,6 +96,14 @@ class MonitoringTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertTrue(os.access(shim,os.X_OK));self.assertEqual(shim.read_bytes(),original)
 
+    def test_fresh_narval_launch_restores_transferred_java_shim(self):
+        shim=self.workflow/'esvee_java17.sh';shim.write_bytes((ROOT/'workflow/esvee_java17.sh').read_bytes());shim.chmod(0o640)
+        before=shim.read_bytes()
+        with self.site.open('a') as f:f.write('WIGITS_SITE_CONFIG=/released/conf/narval.config\n')
+        result=self.launch()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertTrue(os.access(shim,os.X_OK));self.assertEqual(shim.read_bytes(),before)
+
     def test_task_config_requires_resume(self):
         config=self.root/'recovery.config';config.touch()
         result=self.launch('--task-config',str(config))

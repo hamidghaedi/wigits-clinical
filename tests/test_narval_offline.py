@@ -38,4 +38,40 @@ class NarvalOfflineTests(unittest.TestCase):
             with patch.object(probe.json,'loads',side_effect=loads):
                 with self.assertRaisesRegex(ValueError,'size differs'):probe.check(config,root/'test',invoke)
 
+    def test_narval_profile_includes_validated_java17_without_fir_exclusions(self):
+        text=(ROOT/'workflow/conf/narval.config').read_text()
+        self.assertIn("includeConfig 'esvee_java17_recovery.config'",text)
+        self.assertNotIn('fir_alignment_recovery',text)
+        self.assertNotIn('fc30622',text)
+        recovery=(ROOT/'workflow/conf/esvee_java17_recovery.config').read_text()
+        self.assertIn("System.getenv('WIGITS_WORKFLOW_DIR')",recovery)
+
+    def test_narval_probe_checks_actual_shim_binding_before_native_help(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);plugin=root/'resources/nextflow/plugins/nf-schema-2.7.2'
+            for name in ('classes/META-INF/MANIFEST.MF','classes/META-INF/extensions.idx','classes/META-INF/spec.json','lib/jmail-1.6.3.jar','lib/json-20240303.jar','lib/json-schema-1.5.0.jar'):
+                p=plugin/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b'cached')
+            image=root/'resources/containers/quay.io-biocontainers-hmftools-esvee-2.0.1--hdfd78af_0.img'
+            image.parent.mkdir(parents=True);image.write_bytes(b'1234')
+            java=root/'jdk17';(java/'bin').mkdir(parents=True);(java/'bin/java').touch()
+            config=root/'config.json';config.write_text(json.dumps(dict(site='narval',project_root=str(root),native_source='/native',reference_root='/references',account='test',apptainer_module='apptainer/test')))
+            original=json.loads
+            def loads(text):return {image.name:4} if 'quay.io-biocontainers' in text else original(text)
+            calls=[]
+            def invoke(argv,**kwargs):
+                calls.append((argv,kwargs))
+                return subprocess.CompletedProcess(argv,0,stdout='Esvee version 2.0.1' if 'esvee' in argv else 'oncoanalyser Usage',stderr='')
+            with patch.object(probe.json,'loads',side_effect=loads),patch.object(probe,'NARVAL_JAVA17',java):
+                result=probe.check(config,root/'test',invoke)
+                self.assertEqual(result['status'],'PASS')
+                command=calls[-2][0]
+                self.assertIn(str(java)+':/opt/wigits-jdk17:ro',command)
+                self.assertIn(str(ROOT/'workflow/esvee_java17.sh')+':/usr/local/bin/java:ro',command)
+                self.assertIn('--help',calls[-1][0])
+                self.assertEqual(calls[-1][1]['env']['WIGITS_WORKFLOW_DIR'],str(ROOT/'workflow'))
+            (java/'bin/java').unlink()
+            with patch.object(probe.json,'loads',side_effect=loads),patch.object(probe,'NARVAL_JAVA17',java):
+                with self.assertRaisesRegex(ValueError,'Java17 runtime missing'):
+                    probe.check(config,root/'missing',invoke)
+
 if __name__=='__main__':unittest.main()

@@ -8,6 +8,7 @@ import socket
 import subprocess
 
 HERE=Path(__file__).resolve().parent
+NARVAL_JAVA17=Path('/cvmfs/soft.computecanada.ca/easybuild/software/2023/x86-64-v3/Core/java/17.0.21')
 
 
 def check(config,out,run=subprocess.run):
@@ -33,6 +34,22 @@ def check(config,out,run=subprocess.run):
              NXF_ANSI_LOG='false',WIGITS_SLURM_ACCOUNT=cfg['account'],
              WIGITS_APPTAINER_MODULE=cfg['apptainer_module'])
     env.pop('SBATCH_DEPENDENCY',None)
+    # The Narval site selects the validated JVM shim. Check that exact binding
+    # on the worker before admitting analyses; no reference or patient input.
+    if cfg.get('site') == 'narval':
+        shim=HERE/'esvee_java17.sh'
+        if not os.access(shim,os.X_OK):shim.chmod(shim.stat().st_mode | 0o100)
+        java17=NARVAL_JAVA17
+        if not (java17/'bin/java').is_file():raise ValueError('Narval Java17 runtime missing: '+str(java17))
+        image=container_dir/'quay.io-biocontainers-hmftools-esvee-2.0.1--hdfd78af_0.img'
+        reply=run(['apptainer','exec','--bind',str(java17)+':/opt/wigits-jdk17:ro',
+                   '--bind',str(shim)+':/usr/local/bin/java:ro',str(image),
+                   'esvee','-Xmx1g','-version'],check=True,text=True,capture_output=True,timeout=120)
+        (out/'esvee_java17.stdout.txt').write_text(reply.stdout)
+        (out/'esvee_java17.stderr.txt').write_text(reply.stderr)
+        if 'Esvee version 2.0.1' not in reply.stdout+reply.stderr:
+            raise ValueError('Expected native ESVEE version not produced using Java17')
+        env['WIGITS_WORKFLOW_DIR']=str(HERE)
     command=['nextflow','run',str(source),'-profile','apptainer',
              '-c',str(HERE/'conf/narval.config'),'-c',str(Path(cfg['reference_root'])/'reference_data.config'),
              '--mode','wgts','--genome','GRCh38_hmf','--help','--outdir',str(out/'results'),'-work-dir',str(out/'work')]
