@@ -37,12 +37,12 @@ process STAR_ALIGN {
 
 process SAGE_SOMATIC {
     input:
-    val sentinel
+    tuple val(meta), path(native_vcf)
     output:
     path 'done.txt'
     script:
     """
-    printf '%s\\n' '${sentinel}' > done.txt
+    printf '%s\\n' '${meta.id}' > done.txt
     """
 }
 
@@ -60,7 +60,7 @@ workflow WGTS {
     rna = Channel.fromList(ids).map { id -> tuple([id:id], [file("${params.inputs}/rna.R1")], [file("${params.inputs}/rna.R2")]) }
     READ_ALIGNMENT_DNA(dna)
     READ_ALIGNMENT_RNA(rna)
-    SAGE_SOMATIC('unchanged-native-science')
+    SAGE_SOMATIC(Channel.of(tuple([id:'unchanged-native-science'], file("${params.inputs}/native.vcf"))))
 }
 
 workflow NFCORE_ONCOANALYSER {

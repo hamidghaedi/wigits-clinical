@@ -18,6 +18,7 @@ import sys
 out=Path(sys.argv[1])
 for name,size in [('dna.R1',30400000000),('dna.R2',30400000000),('rna.R1',43750000000),('rna.R2',43750000000)]:
     with (out/'inputs'/name).open('xb') as f:f.truncate(size)  # Sparse metadata proxies; never read.
+(out/'inputs/native.vcf').write_text('synthetic sentinel, not a clinical VCF\n')
 (out/'base.config').write_text('''process {
  executor='local'
  cpus=64
@@ -35,14 +36,13 @@ process.maxForks=1
 PY
 export WIGITS_FIR_RECOVERY_SITE=fir WIGITS_RECOVERY_WORKFLOW="$repo/workflow"
 export WIGITS_FIR_RECOVERY_STAR_MIN_HOURS=12 WIGITS_FIR_RECOVERY_EXCLUDE_NODES=fc30622,fc30628
-export WIGITS_SLURM_ACCOUNT=synthetic WIGITS_APPTAINER_MODULE=synthetic
+export WIGITS_SLURM_ACCOUNT=synthetic WIGITS_APPTAINER_MODULE=apptainer/1.3.5
 export NXF_OFFLINE=true NXF_ANSI_LOG=false NXF_OPTS='-Xms512m -Xmx3g'
 # A synthetic local executor inside this Slurm allocation never submits Fir tasks.
-module() { :; }; export -f module
 cd "$out"
 nextflow run "$repo/tests/fir_alignment_recovery_canary.nf" -c "$out/base.config" \
     --inputs "$out/inputs" --markers "$out/markers" -work-dir "$out/work" \
-    -with-trace "$out/baseline.trace" > "$out/baseline.log" 2>&1
+    -dump-hashes json -with-trace "$out/baseline.trace" > "$out/baseline.log" 2>&1
 python3 - "$out" <<'PY'
 import csv,json,hashlib
 from pathlib import Path
@@ -57,9 +57,18 @@ for row in rows:
 (out/'before.json').write_text(json.dumps(snap,indent=2)+'\n')
 PY
 nextflow run "$repo/tests/fir_alignment_recovery_canary.nf" -c "$out/base.config" \
+    --inputs "$out/inputs" --markers "$out/markers" -work-dir "$out/work" \
+    -resume -dump-hashes json -with-trace "$out/control.trace" > "$out/control.log" 2>&1
+python3 - "$out" <<'PY'
+import csv,sys
+from pathlib import Path
+rows=list(csv.DictReader((Path(sys.argv[1])/'control.trace').open(),delimiter='\t'))
+assert len(rows)==3 and all(r['status']=='CACHED' for r in rows),rows
+PY
+nextflow run "$repo/tests/fir_alignment_recovery_canary.nf" -c "$out/base.config" \
     -c "$repo/workflow/conf/fir_alignment_recovery.config" \
     --inputs "$out/inputs" --markers "$out/markers" --add_retry true \
-    -work-dir "$out/work" -resume -with-trace "$out/recovery.trace" > "$out/recovery.log" 2>&1
+    -work-dir "$out/work" -resume -dump-hashes json -with-trace "$out/recovery.trace" > "$out/recovery.log" 2>&1
 python3 - "$out" "$WIGITS_TEST_SOURCE_SHA" <<'PY'
 import csv,json,hashlib
 from collections import Counter
