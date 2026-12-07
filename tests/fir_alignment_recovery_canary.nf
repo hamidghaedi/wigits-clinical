@@ -54,11 +54,19 @@ workflow READ_ALIGNMENT_RNA {
     take: inputs
     main: STAR_ALIGN(inputs)
 }
-workflow {
+workflow WGTS {
     ids = params.add_retry ? ['GOOD','RETRY'] : ['GOOD']
     dna = Channel.fromList(ids).map { id -> tuple([id:id], file("${params.inputs}/dna.R1"), file("${params.inputs}/dna.R2")) }
     rna = Channel.fromList(ids).map { id -> tuple([id:id], [file("${params.inputs}/rna.R1")], [file("${params.inputs}/rna.R2")]) }
     READ_ALIGNMENT_DNA(dna)
     READ_ALIGNMENT_RNA(rna)
     SAGE_SOMATIC('unchanged-native-science')
+}
+
+workflow NFCORE_ONCOANALYSER {
+    WGTS()
+}
+
+workflow {
+    NFCORE_ONCOANALYSER()
 }
