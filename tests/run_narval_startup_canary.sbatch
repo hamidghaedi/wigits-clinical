@@ -13,7 +13,8 @@ image="$(readlink -f "${3:?existing ESVEE image required}")"
 [[ "$(git -C "$repo" rev-parse HEAD)" == "${WIGITS_TEST_SOURCE_SHA:?pin the test source}" ]]
 [[ -z "$(git -C "$repo" status --porcelain)" ]]
 mkdir -p "$out"
-printf "process.executor='local'\n" > "$out/local.config"
+# This Frontenac canary has /global roots, unlike the actual Narval worker.
+printf "process.executor='local'\napptainer.runOptions='-B /home,/global,/cvmfs'\n" > "$out/local.config"
 export WIGITS_WORKFLOW_DIR="$repo/workflow" WIGITS_SLURM_ACCOUNT=synthetic
 export WIGITS_APPTAINER_MODULE=apptainer/1.3.5 WIGITS_CONTAINER_DIR="$(dirname "$image")"
 export NXF_OFFLINE=true NXF_ANSI_LOG=false
