@@ -65,7 +65,7 @@ from pathlib import Path
 rows=list(csv.DictReader((Path(sys.argv[1])/'control.trace').open(),delimiter='\t'))
 assert len(rows)==3 and all(r['status']=='CACHED' for r in rows),rows
 PY
-nextflow run "$repo/tests/fir_alignment_recovery_canary.nf" -c "$out/base.config" \
+nextflow -trace nextflow.processor.TaskProcessor run "$repo/tests/fir_alignment_recovery_canary.nf" -c "$out/base.config" \
     -c "$repo/workflow/conf/fir_alignment_recovery.config" \
     --inputs "$out/inputs" --markers "$out/markers" --add_retry true \
     -work-dir "$out/work" -resume -dump-hashes json -with-trace "$out/recovery.trace" > "$out/recovery.log" 2>&1
