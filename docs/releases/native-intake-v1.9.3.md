@@ -23,3 +23,18 @@ coverage, missing-JDK failure, offline JVM preflight and a published-source Slur
 container canary using the native ESVEE selector and Narval config. Target Narval
 compute startup is a separate gate; coordinator SSH authentication failure does
 not imply a worker job or software failure. No credentials are transferred.
+
+Verified7December2026:347 unit tests passed (three existing skips). Published
+source26f346fc94fb97de1afcb075ff46a6a07cf96abb passed Slurm12535739 (0:0,39s):
+actual Narval config selector starts native ESVEE2.0.1 with JDK17.0.21 using
+only the fresh-launch WIGITS_WORKFLOW_DIR binding. The Frontenac canary changes
+only executor/mount roots for its host; actual Narval offline startup remains a
+worker compute gate. A preceding development canary failed because Frontenac
+lacks Narval's /project and /scratch mount roots; no patient analysis was run.
+
+Fourteen staged fresh-frozen bladder cases are selected centrally from original
+laboratory CSVs, with blood CH and RNA neoantigens. Completed KQ0061 and the
+accepted Fir KQ0121 execution are excluded. Their exact reviewed batch CSV is
+operational input, not a patient-specific executable. Narval storage/cleanup
+policy is not changed into the Fir nearline policy: that implementation explicitly
+requires worker=fir. Existing project/scratch layout and legacy case are retained.
