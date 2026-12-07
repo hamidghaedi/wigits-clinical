@@ -36,13 +36,15 @@ process STAR_ALIGN {
 }
 
 process SAGE_SOMATIC {
+    tag "${meta.id}"
     input:
     tuple val(meta), path(native_vcf)
     output:
     path 'done.txt'
     script:
     """
-    printf '%s\\n' '${meta.id}' > done.txt
+    cat '${native_vcf}' > done.txt
+    printf '%s\\n' '${meta.id}' >> done.txt
     """
 }
 
