@@ -2,11 +2,14 @@
 # Owner-operated submission of a prepared original-FASTQ native case.
 set -euo pipefail
 manifest= config= controller_time= dependency= blood_ch=false resume=false
-controller=slurm monitor=false task_config=
+controller=slurm monitor=false task_config= fir_recovery=false star_min_hours=12 recovery_nodes=fc30622,fc30628
 MONITOR_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 entry=native original_run= recovery_workflow= existing_predictions= existing_export= storage_policy=
 while (($#)); do
     case "$1" in
+        --fir-recovery) fir_recovery=true; shift ;;
+        --star-min-hours) star_min_hours="${2:?STAR minimum hours required}"; shift 2 ;;
+        --recovery-exclude-nodes) recovery_nodes="${2:?literal Fir nodes required}"; shift 2 ;;
         --monitor) monitor=true; shift ;;
         --task-config) task_config="${2:?recovery task config required}"; shift 2 ;;
         --controller) controller="${2:?slurm or login required}"; shift 2 ;;
@@ -26,6 +29,7 @@ while (($#)); do
             echo 'Usage: run_native_fir.sh [--task-config recovery.config with --resume] --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
             echo 'Or: run_native_fir.sh --entry optional|neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
             echo 'Native recovery: --resume --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--storage-policy POLICY] [--task-config CONFIG]'
+            echo 'Fir alignment recovery: --resume --workflow-dir PINNED_WORKFLOW --fir-recovery [--star-min-hours 12] [--recovery-exclude-nodes fc30622,fc30628]'
             exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -76,6 +80,20 @@ if [[ "$controller" == login ]]; then
     }
 fi
 source "$config"
+if $fir_recovery; then
+    [[ "$entry" == native && "$resume" == true && -n "$recovery_workflow" && -z "$task_config" ]] || {
+        echo '--fir-recovery requires native --resume --workflow-dir, without --task-config' >&2;exit 2;
+    }
+    [[ "${WIGITS_SITE_CONFIG:-}" == */fir.config ]] || { echo 'Fir recovery cannot run on another site' >&2;exit 2; }
+    recovery_nodes="${WIGITS_SLURM_EXCLUDE_NODES:+$WIGITS_SLURM_EXCLUDE_NODES,}$recovery_nodes"
+    recovery_nodes="$(python3 "$recovery_workflow/fir_alignment_recovery.py" policy --star-min-hours "$star_min_hours" --exclude-nodes "$recovery_nodes" | python3 -c 'import json,sys;print(json.load(sys.stdin)["exclude_nodes"])')"
+    export WIGITS_FIR_RECOVERY_SITE=fir WIGITS_FIR_RECOVERY_STAR_MIN_HOURS="$star_min_hours"
+    export WIGITS_FIR_RECOVERY_EXCLUDE_NODES="$recovery_nodes"
+    export WIGITS_SLURM_EXCLUDE_NODES="$recovery_nodes"
+    task_config="$recovery_workflow/conf/fir_alignment_recovery.config"
+elif [[ "$star_min_hours" != 12 || "$recovery_nodes" != fc30622,fc30628 ]]; then
+    echo 'Recovery resource options require --fir-recovery' >&2;exit 2
+fi
 # Site-local scheduler policy applies to native and optional controller jobs.
 exclude_args=()
 if [[ -n "${WIGITS_SLURM_EXCLUDE_NODES:-}" ]]; then
@@ -143,10 +161,18 @@ fi
 run_dir="$RUN_ROOT/${WIGITS_RUN_ID:?Set WIGITS_RUN_ID in the supplied configuration}"
 [[ -z "$original_run" || "$(readlink -f "$run_dir")" == "$original_run" ]] || { echo 'Frozen site.env points to a different original run' >&2;exit 2; }
 package="$run_dir/package"
+if $fir_recovery && [[ -f "$run_dir/state/retired_work_intermediates.json" ]]; then
+    echo 'Work cache is retired; use its recorded final-product recovery, not a native resume' >&2;exit 2
+fi
 mkdir -p "$package" "$run_dir/logs" "$run_dir/state"
 # This also prevents a second scheduler head while a login controller is active.
 exec 9>"$run_dir/state/controller.lock"
 flock -n 9 || { echo 'A launcher/login controller already holds this run' >&2; exit 2; }
+if $fir_recovery; then
+    python3 "$recovery_workflow/fir_alignment_recovery.py" policy \
+        --star-min-hours "$star_min_hours" --exclude-nodes "$recovery_nodes" \
+        > "$run_dir/state/fir_alignment_policy-$(date -u +%Y%m%dT%H%M%SZ)-$$.json"
+fi
 if [[ -n "$storage_policy" ]]; then
     [[ ! -f "$package/data_management.json" ]] || { echo 'Use the original managed execution for this package; legacy storage adoption is not required' >&2;exit 2; }
     recovery_state="$run_dir/state/recovery/$(basename "$(dirname "$entry_workflow")")"

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import shutil
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -80,5 +81,36 @@ class LegacyResumeTests(unittest.TestCase):
         self.assertEqual((state/'attempts/100/head_job.txt').read_text(),'100\n')
         self.assertEqual(before,(self.package/'site.env').read_bytes());self.assertEqual((self.package/'workflow').resolve(),self.old)
         self.assertEqual(json.loads((self.root/'watch.json').read_text())[-2:],['--analysis-job','200'])
+
+    def test_fir_recovery_preserves_package_and_explicitly_binds_head_and_tasks(self):
+        (self.runtime/'conf').mkdir()
+        (self.runtime/'conf/fir_alignment_recovery.config').touch()
+        shutil.copyfile(ROOT/'workflow/fir_alignment_recovery.py',self.runtime/'fir_alignment_recovery.py')
+        (self.runtime/'run_full_native.sbatch').touch()
+        site=f'RUN_ROOT="{self.root}"\nWIGITS_RUN_ID=original\nWIGITS_WORKFLOW_DIR="{self.old}"\nSLURM_ACCOUNT_CPU=fake\nWIGITS_SITE_CONFIG="{self.old}/conf/fir.config"\nWIGITS_SLURM_EXCLUDE_NODES=fc30001\nexport WIGITS_EXTENSIONS_CONFIG="{self.package}/optional_extensions.json"\n'
+        (self.package/'site.env').write_text(site)
+        state=self.run/'state';state.mkdir();(state/'head_job.txt').write_text('100\n')
+        commands=self.root/'bin';commands.mkdir()
+        for name,body in [('squeue','#!/bin/sh\nexit 0\n'),('sbatch','#!/usr/bin/env python3\nimport json,os,sys\nopen(os.environ["CAPTURE"],"w").write(json.dumps(dict(argv=sys.argv[1:],site=os.environ.get("WIGITS_FIR_RECOVERY_SITE"),floor=os.environ.get("WIGITS_FIR_RECOVERY_STAR_MIN_HOURS"))))\nprint(200)\n')]:
+            (commands/name).write_text(body);(commands/name).chmod(0o700)
+        env=dict(self.env,PATH=str(commands)+os.pathsep+self.env['PATH'],CAPTURE=str(self.root/'submit.json'))
+        command=['bash',str(ROOT/'workflow/run_native_fir.sh'),'--resume','--run-dir',str(self.run),'--workflow-dir',str(self.runtime),'--fir-recovery','--star-min-hours','16']
+        result=subprocess.run(command,env=env,capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        submitted=json.loads((self.root/'submit.json').read_text())
+        self.assertIn('--exclude=fc30001,fc30622,fc30628',submitted['argv'])
+        self.assertIn(str(self.runtime/'conf/fir_alignment_recovery.config'),submitted['argv'])
+        self.assertEqual((submitted['site'],submitted['floor']),('fir','16'))
+        self.assertEqual((self.package/'site.env').read_text(),site)
+        self.assertEqual((self.package/'workflow').resolve(),self.old)
+        self.assertEqual(self.keep.read_bytes(),b'completed-bam-must-stay')
+        self.assertEqual((state/'attempts/100/head_job.txt').read_text(),'100\n')
+        self.assertEqual(len(list(state.glob('fir_alignment_policy-*.json'))),1)
+
+    def test_fir_recovery_rejects_other_site_before_scheduler_submission(self):
+        (self.package/'site.env').write_text('WIGITS_SITE_CONFIG=/release/conf/narval.config\n')
+        result=subprocess.run(['bash',str(ROOT/'workflow/run_native_fir.sh'),'--resume','--run-dir',str(self.run),'--workflow-dir',str(self.runtime),'--fir-recovery'],env=self.env,capture_output=True,text=True)
+        self.assertEqual(result.returncode,2)
+        self.assertIn('cannot run on another site',result.stderr)
 
 if __name__=='__main__':unittest.main()
