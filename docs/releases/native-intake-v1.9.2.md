@@ -59,3 +59,13 @@ full-size runtime remain owner-run, separate from synthetic verification.
 References: [Nextflow cache/resume](https://docs.seqera.io/nextflow/cache-and-resume),
 [dynamic error strategy](https://docs.seqera.io/nextflow/reference/process/directives/error-strategy),
 [Slurm job states](https://slurm.schedmd.com/job_state_codes.html).
+
+Verified on 7 December 2026: 344 workflow unit tests passed (three existing
+skips), and 23 coordinator batch tests passed. Slurm canary 12535128 completed
+0:0 in 11 seconds using published source
+`1beb8d2fde0880b34a217187cf9f6d446cfa2079`: three successful native-shaped tasks
+cached unchanged, two deliberate exit-140 failures retried once, STAR12/18h and
+BWA5/8h, CPU64 and RAM144/176GiB unchanged. An unchanged-resume control also
+cached all three tasks. Earlier development canaries exposed Nextflow26 config
+v2 syntax restrictions and a synthetic sentinel lacking retained cache context;
+these were corrected before release. No patient tasks ran during validation.
