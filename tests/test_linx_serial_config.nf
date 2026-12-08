@@ -8,7 +8,7 @@ process LINX_VISUALISER {
     output:
     path 'resources.txt'
     script:
-    "test ${task.cpus} -eq 1; printf '%s\\n' '${task.cpus}' > resources.txt"
+    "test ${task.cpus} -eq 1; echo '${task.cpus}' > resources.txt"
 }
 workflow LINX_PLOTTING { LINX_VISUALISER() }
 workflow WGTS { LINX_PLOTTING() }

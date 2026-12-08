@@ -25,12 +25,13 @@ assert all(v['cpus']==64 for v in m.redux_plan(libraries).values())
 p['LINX_VISUALISER']['cpus']=64
 (out/'frozen.config').write_text(m.render_config(p,m.redux_plan(libraries)))
 PY
+printf "process { withName: '.*:LINX_PLOTTING:LINX_VISUALISER' { memory=1.GB; time=1.min } }\n" > "$out/canary_limits.config"
 export NXF_OFFLINE=true NXF_ANSI_LOG=false
 cd "$out"
 for mode in fresh recovery; do
     mkdir "$out/$mode"
     if [[ "$mode" == fresh ]]; then cfg=( -c "$out/fresh.config" ); else cfg=( -c "$out/frozen.config" -c "$repo/workflow/conf/linx_visualisation_serial.config" ); fi
-    nextflow run "$repo/tests/test_linx_serial_config.nf" "${cfg[@]}" \
+    nextflow run "$repo/tests/test_linx_serial_config.nf" "${cfg[@]}" -c "$out/canary_limits.config" \
         --outdir "$out/$mode/results" -work-dir "$out/$mode/work" \
         -with-trace "$out/$mode/trace.tsv" > "$out/$mode/stdout.txt" 2> "$out/$mode/stderr.txt"
 done
