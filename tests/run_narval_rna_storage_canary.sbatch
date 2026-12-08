@@ -21,6 +21,8 @@ cp "$native/modules/nf-core/samtools/sort/environment.yml" "$out/native_sort/env
 cmp "$native/modules/nf-core/samtools/sort/main.nf" "$out/native_sort/main.nf"
 cat > "$out/test.config" <<EOF
 process.executor='local'
+executor.cpus=${SLURM_CPUS_PER_TASK}
+executor.memory=6.GB
 process.cpus=1
 process.memory=1.GB
 process.time=10.min
@@ -35,7 +37,7 @@ process { withName: '.*:READ_ALIGNMENT_RNA:SAMTOOLS_SORT' {
     afterScript='echo RNA_SORT_CWD=\$PWD; test -L region.sorted.bam'
 } }
 EOF
-printf "process { withName: '.*:READ_ALIGNMENT_RNA:SAMTOOLS_SORT' { ext.args='-m 1M' } }\n" > "$out/spill.config"
+printf "process { withName: '.*:READ_ALIGNMENT_RNA:SAMTOOLS_SORT' { ext.args='-m 1M'; cache=false } }\n" > "$out/spill.config"
 export NXF_OFFLINE=true NXF_ANSI_LOG=false WIGITS_APPTAINER_MODULE=apptainer/1.3.5
 cd "$out"
 nextflow run main.nf -c test.config --samtools_image "$image" -work-dir "$out/work" -with-trace baseline.tsv > baseline.log 2>&1
