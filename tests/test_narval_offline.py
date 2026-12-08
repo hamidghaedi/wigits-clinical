@@ -65,6 +65,7 @@ class NarvalOfflineTests(unittest.TestCase):
                 result=probe.check(config,root/'test',invoke)
                 self.assertEqual(result['status'],'PASS')
                 command=calls[-2][0]
+                self.assertIn('/cvmfs/soft.computecanada.ca:/cvmfs/soft.computecanada.ca:ro',command)
                 self.assertIn(str(java)+':/opt/wigits-jdk17:ro',command)
                 self.assertIn(str(ROOT/'workflow/esvee_java17.sh')+':/usr/local/bin/java:ro',command)
                 self.assertIn('--help',calls[-1][0])

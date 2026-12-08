@@ -42,7 +42,9 @@ def check(config,out,run=subprocess.run):
         java17=NARVAL_JAVA17
         if not (java17/'bin/java').is_file():raise ValueError('Narval Java17 runtime missing: '+str(java17))
         image=container_dir/'quay.io-biocontainers-hmftools-esvee-2.0.1--hdfd78af_0.img'
-        reply=run(['apptainer','exec','--bind',str(java17)+':/opt/wigits-jdk17:ro',
+        reply=run(['apptainer','exec','--bind',
+                   '/cvmfs/soft.computecanada.ca:/cvmfs/soft.computecanada.ca:ro',
+                   '--bind',str(java17)+':/opt/wigits-jdk17:ro',
                    '--bind',str(shim)+':/usr/local/bin/java:ro',str(image),
                    'esvee','-Xmx1g','-version'],check=True,text=True,capture_output=True,timeout=120)
         (out/'esvee_java17.stdout.txt').write_text(reply.stdout)
