@@ -223,3 +223,7 @@ see docs/releases/native-intake-v1.9.4.md. Production science is unchanged.
 
 `native-intake/v1.9.5` serializes LINX2.3.1 visualisation only, preventing
 configuration/image generation overlap; see docs/releases/native-intake-v1.9.5.md.
+
+
+`native-intake/v1.9.6` adds the explicit Narval shared-spill route for very
+large RNA BAMs while preserving all analytical settings; see docs/releases/native-intake-v1.9.6.md.
