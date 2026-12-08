@@ -43,6 +43,25 @@ class ResourceReportTests(unittest.TestCase):
             self.assertEqual(set(jobs),{'101','102'})
             self.assertEqual(jobs['101']['nextflow_peak_rss'],'40 GB')
 
+    def test_qc_launcher_uses_current_policy_after_frozen_environment(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);runtime=root/'new/workflow';runtime.mkdir(parents=True)
+            script=SCRIPT.with_name('run_laboratory_qc.sbatch').read_text()
+            script=script.replace('source /cvmfs/soft.computecanada.ca/config/profile/bash.sh',': # fixture module initialization')
+            launcher=runtime/'run_laboratory_qc.sbatch';launcher.write_text(script)
+            (runtime/'report_resources.py').write_text('pass\n')
+            site=root/'site.env';site.write_text('export WIGITS_WORKFLOW_DIR=/old/release/workflow\nexport WIGITS_SITE_CONFIG=/old/release/workflow/conf/fir.config\nNEXTFLOW_MODULE=test\nAPPTAINER_MODULE=test\nCONTAINER_DIR=/images\nSLURM_ACCOUNT_CPU=test\n')
+            manifest=root/'input.json';manifest.write_text('{}')
+            capture=root/'capture.txt'
+            command=f'module() {{ :; }}; export -f module; nextflow() {{ printf "%s\\n" "$@" > "{capture}"; printf "%s\\n" "$WIGITS_QC_MEMORY_WORKFLOW" >> "{capture}"; }}; export -f nextflow; git() {{ echo current-qc-sha; }}; export -f git; export WIGITS_WORKFLOW_DIR="{runtime}" WIGITS_SITE_ENV="{site}"; bash "{launcher}" "{manifest}" "{root}/out"'
+            result=subprocess.run(['bash','-c',command],capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            args=capture.read_text()
+            self.assertIn(str(runtime/'laboratory_qc.nf'),args)
+            self.assertIn(str(runtime/'conf/fir_qc_memory.config'),args)
+            self.assertIn('current-qc-sha',args)
+            self.assertEqual(args.splitlines()[-1],str(runtime))
+
     def test_qc_reporting_failure_preserves_qc_exit(self):
         script=SCRIPT.with_name('run_laboratory_qc.sbatch').read_text()
         tail='status=0\n'+script.split('status=0\n',1)[1]

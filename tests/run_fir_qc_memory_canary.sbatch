@@ -65,17 +65,23 @@ export WIGITS_QC_MEMORY_SITE=fir WIGITS_QC_MEMORY_WORKFLOW="$repo/workflow" WIGI
 for case in A B; do
     cd "$out/$case"
     result=0
-    nextflow -lib "$out/old/workflow/lib" run "$out/old/tests/fir_qc_memory_canary.nf" -c "$out/base.config" \
+    nextflow run "$out/old/tests/fir_qc_memory_canary.nf" -lib "$out/old/workflow/lib" -c "$out/base.config" \
       --fixture_manifest "$out/$case/input.json" --outdir "$out/$case/results" \
       -work-dir "$out/$case/work" -with-trace "$out/$case/baseline.tsv" > baseline.log 2>&1 || result=$?
     [[ "$result" != 0 ]]
-    nextflow -lib "$repo/workflow/lib" run "$repo/tests/fir_qc_memory_canary.nf" -c "$out/base.config" \
+    python3 - "$out/$case/baseline.tsv" <<'BASELINE'
+import csv,sys
+from collections import Counter
+rows=list(csv.DictReader(open(sys.argv[1]),delimiter='\t'))
+assert Counter(r['status'] for r in rows)==dict(COMPLETED=11,FAILED=1),rows
+BASELINE
+    nextflow run "$repo/tests/fir_qc_memory_canary.nf" -lib "$repo/workflow/lib" -c "$out/base.config" \
       -c "$repo/workflow/conf/fir_qc_memory.config" --fixture_manifest "$out/$case/input.json" \
       --outdir "$out/$case/results" -work-dir "$out/$case/work" -resume \
       -with-trace "$out/$case/recovery.tsv" > recovery.log 2>&1
 done
 cd "$out/NEW"
-nextflow -lib "$repo/workflow/lib" run "$repo/tests/fir_qc_memory_canary.nf" -c "$out/base.config" \
+nextflow run "$repo/tests/fir_qc_memory_canary.nf" -lib "$repo/workflow/lib" -c "$out/base.config" \
   -c "$repo/workflow/conf/fir_qc_memory.config" --fixture_manifest "$out/NEW/input.json" \
   --outdir "$out/NEW/results" -work-dir "$out/NEW/work" -with-trace "$out/NEW/trace.tsv" > run.log 2>&1
 python3 - "$out" "$WIGITS_TEST_SOURCE_SHA" <<'PY'
