@@ -150,6 +150,9 @@ def plan(libraries):
         'LINX_VISUALISER': (d, 8, 0.5, 32, 1),
     }
     out = {name: allocation(*args) for name, args in specs.items()}
+    # LINX2.3.1 submits config writers and image readers without a barrier.
+    # A single plotting worker preserves FIFO completion before image reads.
+    out['LINX_VISUALISER']['cpus'] = 1
     if rna:
         # Intermediate RNA BAM sizes are not known at launch. Resolve these
         # requests from the real process inputs when each task is submitted.

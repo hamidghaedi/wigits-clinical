@@ -219,3 +219,7 @@ Frontenac scheduling safeguard: **native-intake/v1.9.1**, based on v1.9.0, exclu
 
 `native-intake/v1.9.4` repairs the Narval offline probe CVMFS loader binding only;
 see docs/releases/native-intake-v1.9.4.md. Production science is unchanged.
+
+
+`native-intake/v1.9.5` serializes LINX2.3.1 visualisation only, preventing
+configuration/image generation overlap; see docs/releases/native-intake-v1.9.5.md.
