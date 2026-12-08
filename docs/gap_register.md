@@ -2,6 +2,7 @@
 
 | ID | Gap | Evidence | Resolution | Status |
 | --- | --- | --- | --- | --- |
+| OP-FIR-QC-MEMORY | Coverage-only QC OOM after completed science; old depth/size allowance has no escalation | Fir9092675 OOM96GiB and9104089 OOM128GiB; KQ0114 comparator105GiB peak | Fir-only memory directive with bounded confirmed-OOM retry; unchanged value inputs/scripts; cache and accounting canaries | implementing |
 | OP-FIR-ALIGN-RECOVERY | Frozen alignment budgets do not escalate on retry; missing exit status bypasses retry; recovery can return to implicated Fir nodes | December 7 owner diagnostic: STAR8430329 and BWA8430342/8477543, nodes fc30628/fc30622, intact completed caches | Explicit Fir-only recovery overlay, configurable conservative STAR floor, bounded scheduler-confirmed retry, temporary exclusions and cache-preservation canary | verified by unit tests and pinned-engine Slurm canary; full-size Fir recovery pending owner launch |
 | OP-NARVAL-NATIVE-JAVA17 | Successful Narval Java17 ESVEE recovery is not selected by fresh native launches | KQ0061 Narval runtime recovery and December7 intake profile readback | Select the same JAR/JDK17 shim in Narval site config and verify it in the existing offline probe | verified:347 workflow tests and Slurm12535739; target offline compute gate precedes new cases |
 

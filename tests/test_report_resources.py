@@ -35,6 +35,26 @@ class ResourceReportTests(unittest.TestCase):
                     self.assertEqual(result.returncode,native_exit,result.stderr)
                     self.assertEqual(json.loads(marker.read_text()),['--run-dir',str(root),'--job-id','101'])
 
+    def test_qc_execution_trace_discovers_cached_and_failed_jobs(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td)
+            (root/'execution_trace.txt').write_text('native_id\tname\tstatus\tpeak_rss\n101\tLAB_WGS_METRICS(normal)\tCACHED\t40 GB\n102\tLAB_WGS_METRICS(tumour)\tFAILED\t-\n')
+            jobs=report.discover(root)
+            self.assertEqual(set(jobs),{'101','102'})
+            self.assertEqual(jobs['101']['nextflow_peak_rss'],'40 GB')
+
+    def test_qc_reporting_failure_preserves_qc_exit(self):
+        script=SCRIPT.with_name('run_laboratory_qc.sbatch').read_text()
+        tail='status=0\n'+script.split('status=0\n',1)[1]
+        for qc_exit in [0,1]:
+            for report_exit in [0,1]:
+                with tempfile.TemporaryDirectory() as td:
+                    root=Path(td)
+                    (root/'report_resources.py').write_text(f'raise SystemExit({report_exit})\n')
+                    prefix=f'set -e\nHERE={str(root)!r}\nTASK_ROOT={str(root)!r}\nMANIFEST=synthetic\nCONTAINER_DIR=synthetic\nSLURM_ACCOUNT_CPU=test\nRELEASE_COMMIT=test\npolicy_args=()\nunset WIGITS_LAB_QC_CONFIG\nnextflow() {{ return {qc_exit}; }}\n'
+                    result=subprocess.run(['bash','-c',prefix+tail],capture_output=True,text=True)
+                    self.assertEqual(result.returncode,qc_exit,result.stderr)
+
     def test_slurm_times_and_memory(self):
         self.assertEqual(report.seconds('1-12:46:17'),132377)
         self.assertEqual(report.seconds('00:00.250'),.25)

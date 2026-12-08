@@ -151,7 +151,9 @@ def discover(root):
         match = re.search(r'\.(\d+)\.log$', path.name)
         if match:
             add(match[1], source=str(path))
-    for path in sorted((root/'results/pipeline_info').glob('*trace*.txt')):
+    traces=list((root/'results/pipeline_info').glob('*trace*.txt'))
+    if (root/'execution_trace.txt').is_file():traces.append(root/'execution_trace.txt')
+    for path in sorted(traces):
         for row in records(path.read_text(), '\t'):
             add(row.get('native_id'), task=row.get('name'), attempt=row.get('attempt'),
                 nextflow_cpu_percent=row.get('%cpu'), nextflow_peak_rss=row.get('peak_rss'),
