@@ -36,3 +36,21 @@ Nextflow Slurm canary importing the prior released and current production
 LAB_WGS_METRICS process. Synthetic pbrun/accounting fixtures test22cached old
 successful tasks and two256->512GiB retries, with unchangedCPU/time/commands.
 Actual large-BAM execution follows owner submission on Fir, separate from canary.
+
+Published-source canary12537991 completed0:0 in52seconds on Nextflow26.04.4:
+11successful old-release tasks stayed cached per case, both failed fixtures ran
+at256GiB and retried once at512GiB, CPU32/time unchanged; normal52.1x/94.1GiB
+stayed96GiB and high/large/unknown new fixtures received256GiB. Former process
+and allowance helper were loaded from native-intake/v1.9.2 at a different source
+path, and current production process code was imported unchanged. This uses
+explicit synthetic pbrun/sacct fixtures, not a claim of actual BAM peak memory.
+Development canaries12537981/88 failed on test library discovery/CLI syntax;
+those candidates were corrected before release and never deployed to Fir.
+The QC report commit now identifies its actual pinned runtime rather than the
+old science-package commit. Existing completed-science shortcut tests preserve
+native/CH/neo work and invoke storage alone.
+
+Final regression:353 workflow tests passed (three existing skips),24 coordinator
+batch tests passed, and all59 tracked shell scripts passed bash syntax checks.
+The owner will execute the prepared Fir batch command; publication/deployment
+is not presented as a completed production QC recovery.

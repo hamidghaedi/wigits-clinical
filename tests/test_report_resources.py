@@ -48,6 +48,7 @@ class ResourceReportTests(unittest.TestCase):
             root=Path(td);runtime=root/'new/workflow';runtime.mkdir(parents=True)
             script=SCRIPT.with_name('run_laboratory_qc.sbatch').read_text()
             script=script.replace('source /cvmfs/soft.computecanada.ca/config/profile/bash.sh',': # fixture module initialization')
+            script=script.replace('module load "$NEXTFLOW_MODULE" "$APPTAINER_MODULE"',': # fixture module load')
             launcher=runtime/'run_laboratory_qc.sbatch';launcher.write_text(script)
             (runtime/'report_resources.py').write_text('pass\n')
             site=root/'site.env';site.write_text('export WIGITS_WORKFLOW_DIR=/old/release/workflow\nexport WIGITS_SITE_CONFIG=/old/release/workflow/conf/fir.config\nNEXTFLOW_MODULE=test\nAPPTAINER_MODULE=test\nCONTAINER_DIR=/images\nSLURM_ACCOUNT_CPU=test\n')
