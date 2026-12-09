@@ -37,7 +37,7 @@ rows=['chr1\t%d\t.\tA\tT\t100\tPASS\t.\tGT:VF\t0/1:3\t0/0:0'%n for n in range(1,
 Path('genotypes.vcf').write_text('\n'.join(header+rows)+'\n')
 PY
 image="$cache/quay.io-biocontainers-hmftools-esvee-2.0.1--hdfd78af_1.img"
-jar=/usr/local/share/hmftools-esvee-2.0.1-0/esvee.jar
+jar="$(apptainer exec "$image" sh -c 'set -e; set -- /usr/local/share/hmftools-esvee-2.0.1-*/esvee.jar; [ "$#" -eq 1 ]; [ -f "$1" ]; printf "%s" "$1"')"
 mkdir -p esvee
 apptainer exec "$image" javac --release 17 -cp "$jar" -d "$out/esvee" "$repo/tests/EsveeGenotypeRuntimeTest.java"
 apptainer exec "$image" java -cp "$out/esvee:$jar" EsveeGenotypeRuntimeTest "$out/genotypes.vcf" | tee esvee/result.txt
