@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 VERSION = '1.3.0'
 HERE = Path(__file__).resolve().parent
@@ -341,6 +342,55 @@ class Globus:
             raise ValueError(f'Globus CLI did not answer within {self.timeout} seconds; the worker policy globus_timeout_seconds controls this limit. Credentials were not changed.') from error
         return json.loads(p.stdout)
     def task(self,task):return self.call('task','show',task)
+    def access_preflight(self,source_endpoint,destination_endpoint,destinations,records,user='hghaedi',groups=('hghaedi',),probe_timeout=600):
+        """Check every replacement target, then test the actual endpoint user
+        with zero-byte copies. Never open/overwrite a genomic destination.
+        """
+        records=Path(records);records.mkdir(parents=True,exist_ok=True)
+        cache={}
+        def listing(path):
+            if path not in cache:
+                cache[path]=self.call('ls',destination_endpoint+':'+path)['DATA']
+            return cache[path]
+        def entry(path,missing=False):
+            path=Path(path);found=[r for r in listing(str(path.parent)) if r['name']==path.name]
+            if not found and missing:return None
+            if len(found)!=1:raise ValueError('Cannot identify RC2 access target: '+str(path))
+            return found[0]
+        def allowed(info,bits):
+            raw=info.get('permissions','')
+            try:mode=int(raw,8)
+            except (ValueError,TypeError):raise ValueError('Unrecognized RC2 permission metadata; access not assumed')
+            shift=6 if info.get('user')==user else 3 if info.get('group') in groups else 0
+            return (mode>>shift)&bits==bits
+        errors=[];parents=sorted({str(Path(p).parent) for p in destinations})
+        for parent in parents:
+            info=entry(parent)
+            if info.get('type')!='dir' or info.get('link_target') or not allowed(info,3):
+                errors.append(parent+': directory is not writable/searchable as '+user)
+        for path in destinations:
+            info=entry(path,True)
+            if info and (info.get('type')!='file' or info.get('link_target') or not allowed(info,2)):
+                errors.append(str(path)+': existing file is not writable as '+user)
+        if errors:raise ValueError('RC2 destination preflight failed before BAM transfer; apply the shared RC2 access policy:\n'+'\n'.join(errors))
+        probe_root=records/uuid.uuid4().hex;probe_root.mkdir()
+        source=probe_root/'probe.empty';source.touch()
+        targets=[str(Path(parent)/('.mohccn-return-write-probe-'+probe_root.name)) for parent in parents]
+        if not 0<int(probe_timeout)<=3600:raise ValueError('RC2 write-probe timeout must be 1..3600 seconds')
+        previous_timeout=self.transfer_timeout
+        try:
+            self.transfer_timeout=min(previous_timeout,int(probe_timeout))
+            task=self.transfer(probe_root/'probe_task.json',source_endpoint,destination_endpoint,[(str(source),p) for p in targets])
+            self.wait(task,probe_root/'probe_status.json')
+        finally:self.transfer_timeout=previous_timeout
+        for path in targets:
+            observed=self.call('stat',destination_endpoint+':'+path)
+            if observed.get('type')!='file' or observed.get('size')!=0:
+                raise ValueError('Write-probe identity changed; no remote file removed')
+            self.call('rm',destination_endpoint+':'+path)
+        result=dict(status='READY',user=user,groups=list(groups),destinations=list(map(str,destinations)),probe_task=task,recorded_at=now())
+        save(records/'latest.json',result)
+        return result
     def transfer(self,receipt,source,destination,items,retry_failed=False):
         receipt=Path(receipt)
         request=receipt.with_suffix('.request.json')
@@ -464,6 +514,10 @@ def transfer(run,cfg,apply=False,client=None,stage_only=False,return_only=False,
             unlink_files(bulk,st/'cleanup.jsonl',True)
         if stage_only:return read(st/'nearline_staged.json')
         for row in rows:client.mkdir(cfg['rc2_collection'],str(Path(row['destination']).parent))
+        saved_task=read(st/'rc2_task.json')['task_id'] if (st/'rc2_task.json').exists() else None
+        saved_status=client.task(saved_task)['status'] if saved_task else None
+        if saved_status not in ('ACTIVE','INACTIVE','SUCCEEDED'):
+            client.access_preflight(cfg['fir_collection'],cfg['rc2_collection'],[r['destination'] for r in rows],st/'rc2_access_preflight',probe_timeout=cfg.get('rc2_write_probe_timeout_seconds',600))
         options=dict(retry_failed=True) if retry_failed else {}
         task=client.transfer(st/'rc2_task.json',cfg['fir_collection'],cfg['rc2_collection'],[(r['nearline'],r['destination']) for r in rows],**options)
         client.wait(task,st/'rc2_status.json')

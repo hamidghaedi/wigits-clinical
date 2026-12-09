@@ -32,8 +32,10 @@ elif a[:2]==['task','show']:
  while (root/'pause').exists():time.sleep(.01)
  r=dict(d['tasks'][a[2]],task_id=a[2])
 elif a[:2]==['task','cancel']:d['tasks'][a[2]]={'status':'FAILED'};r={}
+elif a[0]=='ls':
+ q=pathlib.Path(a[1].split(':',1)[1]);r={'DATA':[dict(name=x.name,type='dir' if x.is_dir() else 'file',user='hghaedi',group='hghaedi',permissions=format(x.stat().st_mode&0o7777,'04o'),link_target=None) for x in q.iterdir()]}
 elif a[0]=='stat':
- q=pathlib.Path(a[1].split(':',1)[1]);r={'type':'dir' if q.is_dir() else 'file'} if q.exists() else {'code':'NotFound'}
+ q=pathlib.Path(a[1].split(':',1)[1]);r={'type':'dir' if q.is_dir() else 'file','size':q.stat().st_size} if q.exists() else {'code':'NotFound'}
 elif a[0]=='mkdir':pathlib.Path(a[1].split(':',1)[1]).mkdir(parents=True,exist_ok=True);r={}
 elif a[0]=='rm':pathlib.Path(a[1].split(':',1)[1]).unlink();r={}
 else:raise SystemExit(2)
@@ -97,7 +99,7 @@ class LoginStorageTests(unittest.TestCase):
             time.sleep(.05);os.kill(first['pid'],0)
         finally:pause.unlink(missing_ok=True)
         self.assertEqual(self.done()['status'],'COMPLETED')
-        self.assertEqual(dm.read(self.root/'transport.json')['submissions'],2)
+        self.assertEqual(dm.read(self.root/'transport.json')['submissions'],3)
 
     def test_return_only_restarts_failed_task_without_analysis_or_restage(self):
         dm.transfer(self.run,self.cfg,True,fixtures.FakeGlobus(),stage_only=True)
@@ -108,7 +110,7 @@ class LoginStorageTests(unittest.TestCase):
         dm.start_controller(self.run,self.cfg,self.policy,mode='return-only',retry_failed=True)
         result=self.done();self.assertEqual(result['status'],'COMPLETED',result)
         self.assertEqual(before,(self.st/'nearline_staged.json').read_bytes())
-        self.assertEqual(dm.read(self.root/'transport.json')['submissions'],1)
+        self.assertEqual(dm.read(self.root/'transport.json')['submissions'],2)
         self.assertEqual(dm.read(self.st/'attempts/rc2_task/old/rc2_task.request.json')['submission_id'],'old-submission')
 
     def test_permission_failure_keeps_all_nearline_files_and_can_restart(self):

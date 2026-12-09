@@ -18,6 +18,8 @@ import managed_native as managed
 class FakeGlobus:
     def __init__(self,fail=None):self.requests={};self.deleted=[];self.fail=fail;self.counter=0;self.done=set()
     def mkdir(self,endpoint,path):Path(path).mkdir(parents=True,exist_ok=True)
+    def task(self,task):return dict(status='SUCCEEDED' if task in self.done else 'FAILED')
+    def access_preflight(self,*args,**kwargs):return dict(status='READY')
     def transfer(self,receipt,source,destination,items):
         if Path(receipt).exists():return dm.read(receipt)['task_id']
         self.counter+=1;task=str(self.counter);self.requests[task]=items;dm.save(receipt,dict(task_id=task));return task

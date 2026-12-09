@@ -147,3 +147,12 @@ with the same original run and pinned workflow. Export-only writes
 No native or CH task is in either recovery graph. See the
 [phase interface](neoantigen_interface.md#5-phasing--sage-phase-sets--germline).
 Do not point an active attempt to new source or overwrite its exports.
+
+## RC2 write policy
+
+Use native-intake/v1.9.8 for new direct-return controllers and explicit
+return-only recoveries. It checks destination metadata and uses empty endpoint
+write probes before a new payload task. Pair it with the administrator-installed
+artifact-lifecycle/v2.1.0 access policy on RC2. Existing active/frozen runs keep
+their source; do not resubmit science to upgrade a return. See
+[release notes](releases/native-intake-v1.9.8.md).
