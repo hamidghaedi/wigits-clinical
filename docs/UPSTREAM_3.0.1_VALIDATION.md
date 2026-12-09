@@ -58,7 +58,7 @@ Sources: [official release](https://github.com/nf-core/oncoanalyser/releases/tag
 [reference staging](https://nf-co.re/oncoanalyser/3.0.1/docs/usage/#reference-data),
 [ORANGE 5.0.3 deletion mapping](https://github.com/hartwigmedical/hmftools/blob/orange-v5.0.3/orange/src/main/java/com/hartwig/hmftools/orange/algo/purple/PurpleInterpreter.java).
 
-## Verified checkpoint, December 9 17:15 Eastern
+## Verified checkpoint, December 9
 
 * Wrapper suite: 363 tests run, three existing skips, PASS; 60 shell checks PASS.
   An initial run exposed missing-version handling in historical frozen fixtures;
