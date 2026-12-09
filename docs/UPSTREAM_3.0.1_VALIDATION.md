@@ -57,3 +57,34 @@ and image job12544578 were submitted; submission does not prove completion.
 Sources: [official release](https://github.com/nf-core/oncoanalyser/releases/tag/3.0.1),
 [reference staging](https://nf-co.re/oncoanalyser/3.0.1/docs/usage/#reference-data),
 [ORANGE 5.0.3 deletion mapping](https://github.com/hartwigmedical/hmftools/blob/orange-v5.0.3/orange/src/main/java/com/hartwig/hmftools/orange/algo/purple/PurpleInterpreter.java).
+
+## Verified checkpoint, December 9 17:15 Eastern
+
+* Wrapper suite: 363 tests run, three existing skips, PASS; 60 shell checks PASS.
+  An initial run exposed missing-version handling in historical frozen fixtures;
+  the fallback was corrected and the whole suite rerun successfully.
+* Official reference head12544574: COMPLETED0:0/6m33s; all58 configured GRCh38
+  paths exist. Driver panel SHA256 is unchanged from the retained prior bundle.
+  Matching reference currency is recorded separately and does not admit analysis.
+* Image staging12544578: COMPLETED0:0; exact image hashes retained privately.
+* Published-source compatibility12544586: COMPLETED0:0/13s; 19 source-value
+  assertions against each ORANGE JAR, both application APIs compile, 100 synthetic
+  ESVEE variants/200 genotype parses PASS. Initial12544585 failed the assumed
+  old ESVEE JAR directory; the reusable canary now resolves exactly one installed
+  versioned JAR and was republished before retry. No patient fix was needed.
+* Small native functional head12544587: RUNNING, DNA alignment and REDUX have
+  completed; RNA STAR and downstream callers are progressing. Not yet a pass.
+* Representative KQ0004 head12544590: PENDING afterok:12544587. Inputs are the
+  retained tumour/normal REDUX BAMs and RNA BAM. Native `bam_redux` plus
+  `generate_redux_tsvs_only` regenerates current MSI/jitter/BQR measurements
+  while preserving alignment and duplicate marking. Outputs/work are isolated.
+* Full-case comparison remains pending. The existing read-only somatic audit
+  has a two-entry baseline/candidate manifest saved with the private evidence;
+  SV/CN/QC/RNA/source-value/PDF comparison also requires review.
+* GitHub PR creation returned HTTP403; branch is pushed, no PR/merge/tag/default
+  activation occurred. This does not prevent isolated validation from published
+  source. It does prevent treating the candidate as an approved main release.
+
+The three incoming glioma cases remain held by the original stale-stack currency
+check. The current=true 3.0.1 check is separate. Transfers/restoration continue;
+do not update the new-case profile or admission gate before the remaining review.
