@@ -368,7 +368,8 @@ def prepare(args):
     values=dict(WIGITS_PROJECT_ROOT=config['project_root'],WIGITS_SCRATCH_ROOT=config['scratch_root'],
         WIGITS_RUN_ROOT=str(run_root),WIGITS_RUN_ID=aid,WIGITS_WORKFLOW_DIR=str(workflow),
         WIGITS_EXTENSIONS_CONFIG=str(out/'optional_extensions.json'),WIGITS_LAB_QC_CONFIG=str(qc),
-        ONCO_SOURCE=config['native_source'],REF_CONFIG=str(reference/'reference_data.config'))
+        ONCO_SOURCE=config['native_source'],REF_CONFIG=str(reference/'reference_data.config'),
+        ONCO_REFERENCE_VERSION=config.get('reference_version','3.0.0'))
     if runtime:values['WIGITS_NATIVE_EXTRA_CONFIG']=str(out/'native_runtime.config')
     if config.get('data_management'):
         values['WIGITS_DATA_MANAGEMENT_CONFIG']=config['data_management']

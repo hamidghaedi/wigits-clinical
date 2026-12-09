@@ -73,6 +73,13 @@ class PrepareNativeTests(unittest.TestCase):
         self.assertEqual(saved['controller_walltime'],'4-00:00:00')
         self.assertEqual(json.loads((out/'site_profile.json').read_text())['controller_walltime'],'4-00:00:00')
 
+    def test_explicit_reference_version_survives_site_environment_sourcing(self):
+        self.config['reference_version']='3.0.1';self.config['site']='frontenac';self.write_config()
+        package=self.prepared()
+        env=package/'site.env'
+        result=subprocess.run(['bash','-c','source "$1"; printf "%s" "$ONCO_REFERENCE_VERSION"','bash',str(env)],check=True,capture_output=True,text=True)
+        self.assertEqual(result.stdout,'3.0.1')
+
     def test_case_selection_preserves_complete_run_qc_membership(self):
         package=self.prepared(extra=['--blood-ch'])
         with (package/'samplesheet.csv').open() as stream: rows=list(csv.DictReader(stream))

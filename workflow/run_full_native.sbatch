@@ -53,7 +53,7 @@ export WIGITS_WORKFLOW_DIR="$PACKAGE/workflow"
 source "$WIGITS_SITE_ENV"
 # A direct sbatch/site dependency belongs to this head, not its children.
 unset SBATCH_DEPENDENCY
-export ONCO_SOURCE="${ONCO_SOURCE:-$ONCO_SOURCE_DIR}" ONCO_REV=3.0.0 ONCO_GENOME=GRCh38_hmf
+export ONCO_SOURCE="${ONCO_SOURCE:-$ONCO_SOURCE_DIR}" ONCO_REV="${ONCO_REV:-${ONCO_REFERENCE_VERSION:-3.0.0}}" ONCO_GENOME=GRCh38_hmf
 site_final=()
 if [[ -n "${WIGITS_FINAL_CONFIG:-}" ]]; then
     site_final=(-c "$WIGITS_FINAL_CONFIG")

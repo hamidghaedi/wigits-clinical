@@ -92,3 +92,11 @@ path was relative to the launch directory. The next attempt 12476534 rendered
 correct values but its versions-file terminator caused aggregation to fail.
 The maintained source builder corrects that shell terminator in 2.2. Source
 2.1 and its failed execution remain available as evidence.
+
+## Isolated 3.0.1 candidate
+
+The builder also accepts `--upstream-version 3.0.1`, pinning official source
+`20362dbcb24f8625e3266c3da0a811a3795e1c69`, derived label `3.0.1-qlmp.1`
+and the ORANGE 5.0.3 JAR. The default remains 3.0.0.
+See [validation status and admission requirements](UPSTREAM_3.0.1_VALIDATION.md).
+Support in the builder does not establish analytical validation or activate a profile.
