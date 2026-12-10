@@ -58,6 +58,11 @@ site_final=()
 if [[ -n "${WIGITS_FINAL_CONFIG:-}" ]]; then
     site_final=(-c "$WIGITS_FINAL_CONFIG")
 fi
+# Explicit Narval runtime recovery must win over the frozen shared-spill rule.
+# Keep the package's scientific source, alignment hashes and other resources.
+if [[ -n "$RESUME_RUNTIME" && "${WIGITS_SITE_CONFIG:-}" == */narval.config ]]; then
+    site_final+=(-c "$RESUME_RUNTIME/conf/narval_runtime_recovery.config")
+fi
 bash "$PACKAGE/workflow/run_oncoanalyser_frontenac.sh" \
     "$RUN_ID" "$PACKAGE/samplesheet.csv" -c "$RUN_DIR/state/input_resources.config" \
     -c "$PACKAGE/workflow/conf/rna_duplicate_marking.config" "$@" "${site_final[@]}"

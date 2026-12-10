@@ -12,6 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FirLauncherTests(unittest.TestCase):
     def test_fir_site_reaches_native_command_without_frontenac_bindings(self):
+        self.assert_site_command('fir', False)
+
+    def test_narval_resume_applies_current_storage_policy_after_frozen_final(self):
+        self.assert_site_command('narval', True)
+
+    def test_fir_runtime_resume_does_not_apply_narval_storage(self):
+        self.assert_site_command('fir', True)
+
+    def assert_site_command(self, site, recovery):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             run = root / 'analysis/WiGiTS/vTEST/synthetic'
@@ -37,7 +46,7 @@ class FirLauncherTests(unittest.TestCase):
             (package / 'site.env').write_text(
                 f'WIGITS_PROJECT_ROOT="{project}"\nWIGITS_SCRATCH_ROOT="{root}/scratch"\n'
                 f'WIGITS_RUN_ROOT="{run.parent}"\n'
-                'source "$WIGITS_WORKFLOW_DIR/conf/fir_paths.env"\nexport SBATCH_DEPENDENCY=afterany:88888\n')
+                f'source "$WIGITS_WORKFLOW_DIR/conf/{site}_paths.env"\nexport SBATCH_DEPENDENCY=afterany:88888\n')
             commands = root / 'bin'
             commands.mkdir()
             fake = commands / 'nextflow'
@@ -55,18 +64,22 @@ class FirLauncherTests(unittest.TestCase):
             wrapper = 'source() { if [[ "$1" != /cvmfs/soft.computecanada.ca/config/profile/bash.sh ]]; then builtin source "$@"; fi; }; module() { :; }; export -f source module; exec bash "$@"'
             env = {k: v for k, v in os.environ.items() if k != 'BASH_ENV' and not k.startswith(('WIGITS_', 'SLURM_', 'ONCO_', 'REF_CONFIG'))}
             env.update(PATH=str(commands)+os.pathsep+env['PATH'], CAPTURE=str(root/'capture.json'),SBATCH_DEPENDENCY='afterany:99999')
+            runtime=root/'current_runtime/workflow'
+            if recovery:
+                env['WIGITS_RUNTIME_WORKFLOW']=str(runtime)
             reply = subprocess.run(['bash', '-c', wrapper, 'test', str(ROOT/'workflow/run_full_native.sbatch'),
                                     str(package), 'synthetic'], env=env, text=True, capture_output=True)
             self.assertEqual(reply.returncode, 0, reply.stdout+reply.stderr)
             data = json.loads((root/'capture.json').read_text())
             args = data['argv']
             self.assertIn(str(source), args)
-            self.assertIn(str(package/'workflow/conf/fir.config'), args)
+            self.assertIn(str(package/f'workflow/conf/{site}.config'), args)
             self.assertNotIn(str(package/'workflow/conf/frontenac.config'), args)
-            self.assertEqual(args[-2:], ['-c', str(package/'workflow/conf/fir_limits.config')])
+            expected=runtime/'conf/narval_runtime_recovery.config' if site=='narval' and recovery else package/'workflow/conf/fir_limits.config'
+            self.assertEqual(args[-2:], ['-c', str(expected)])
             self.assertEqual(data['cache'], str(root/'scratch/.cache/apptainer'))
             self.assertEqual(data['plugins'], str(project/'resources/nextflow/plugins'))
-            self.assertEqual(data['site'], str(package/'workflow/conf/fir.config'))
+            self.assertEqual(data['site'], str(package/f'workflow/conf/{site}.config'))
             self.assertIsNone(data['dependency'])
             resources = json.loads((run/'state/input_resources.json').read_text())
             self.assertEqual(len(resources['alignment_lanes']), 2)

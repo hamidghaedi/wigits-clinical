@@ -1,3 +1,9 @@
+**Narval update December10:** native-intake/v1.10.2 replaces whole-task local/
+shared-fallback sorting with node-local temporary chunks and shared final output.
+CPU/RAM/time remain as documented below. Its explicit Slurm disk request and
+runtime free-space guard supersede the historical Narval local-disk paragraphs;
+see [the release note](releases/native-intake-v1.10.2.md). Fir remains unchanged.
+
 # Task-input sizing for native RNA
 
 Policy **input-v6**, November29,2026, updates only RNA sort on the input-v5

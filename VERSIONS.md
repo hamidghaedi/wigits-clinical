@@ -240,3 +240,9 @@ Stable high-depth binomial tail and an explicit CH review-only recovery through
 the existing Nextflow launcher, preserving completed native/CH-calling/RNA work.
 Historical bindings and unrelated entry/cache behavior remain unchanged. See
 [release note](docs/releases/native-intake-v1.10.1.md).
+
+## native-intake/v1.10.2
+
+Narval-only local RNA-sort spill with explicit Slurm temporary-disk admission,
+shared final output, no Lustre spill fallback, and late-bound runtime recovery.
+See [release note](docs/releases/native-intake-v1.10.2.md).
