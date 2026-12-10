@@ -43,8 +43,11 @@ check final-config precedence on Narval and unchanged Fir commands. The reusable
 `tests/run_narval_local_spill_canary.sbatch` copies the exact native SAMtools
 module, forces real spills, requests local disk through Slurm, preserves all
 100,000 synthetic records, and checks unrelated cached tasks and shared final
-output. Published-source HPC validation and target activation are recorded in
-the accompanying test-results record; do not equate a delivered release with
+output. Published-source Slurm12548278 passed the actual native-sort local-spill
+behaviour test with100,000records unchanged and unrelated tasks cached. The
+381-test offline suite passes with3skips. Narval Slurm disk admission remains
+a required target canary, as recorded in
+[the test results](../../tests/results/narval-local-spill/README.md); do not equate a delivered release with
 an active corrected full-case run.
 
 Run the published canary on Narval before switching an existing active sort.
