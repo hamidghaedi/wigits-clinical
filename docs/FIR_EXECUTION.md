@@ -156,3 +156,17 @@ write probes before a new payload task. Pair it with the administrator-installed
 artifact-lifecycle/v2.1.0 access policy on RC2. Existing active/frozen runs keep
 their source; do not resubmit science to upgrade a return. See
 [release notes](releases/native-intake-v1.9.8.md).
+
+## Recover a failed CH review after calling and curation completed
+
+Use the original run and its existing CH task output. The new entry reuses the
+curated calls and does not invoke SAGE, PAVE, native work or RNA prediction:
+
+```bash
+bash "$workflow/run_native_fir.sh" --entry ch-review \
+  --run-dir "$run" --workflow-dir "$workflow" --existing-ch "$existing_ch"
+```
+
+The output is validated and adopted only after successful review; previous
+aggregate status and completed RNA are preserved. See
+[the recovery contract](releases/native-intake-v1.10.1.md) for QC/storage follow-up.

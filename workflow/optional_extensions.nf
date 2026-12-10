@@ -5,6 +5,7 @@ params.outdir = null
 params.case_id = null
 params.existing_predictions = null
 params.existing_export = null
+params.existing_ch = null
 
 process BLOOD_CH {
     tag "${meta.case_id}"
@@ -154,4 +155,44 @@ workflow PREPARE_EXISTING_NEO {
     if (matches.size() != 1) error 'Select exactly one configured case'
     if (matches[0].rna_neoantigens.status != 'READY') error 'RNA neoantigens are not ready in the bound plan'
     NEO_PREPARE(Channel.of(tuple(OptionalMetadata.copyCase(matches[0]), planFile)))
+}
+
+// Review-only recovery stages only these small CH products, never BAM links.
+process BLOOD_CH_REVIEW {
+    tag "${meta.case_id}"
+    cpus 2
+    memory 4.GB
+    time 30.min
+    errorStrategy 'finish'
+    publishDir "${params.outdir}/${meta.case_id}", mode: 'copy'
+    input:
+    tuple val(meta), path(ch_files, stageAs: 'completed_ch/*'), path(purity), path(plan)
+    output:
+    tuple val(meta), path('blood_ch'), emit: results
+    script:
+    """
+    python3 '${projectDir}/ch_review_recovery.py' run --plan '${plan}' \
+      --source completed_ch --purity '${purity}' --outdir blood_ch
+    """
+}
+
+workflow REVIEW_EXISTING_CH {
+    if (!params.plan || !params.outdir || !params.case_id || !params.existing_ch)
+        error 'Supply --plan, --outdir, --case_id and --existing_ch'
+    def planFile = file(params.plan, checkIfExists: true)
+    def plan = OptionalMetadata.readJson(planFile)
+    def matches = plan.cases.findAll { it.case_id == params.case_id }
+    if (matches.size() != 1) error 'Select exactly one configured CH case'
+    def meta = matches[0]
+    def source = file(params.existing_ch, checkIfExists: true)
+    def names = ['source_plan.json', 'status.json', 'commands.json',
+                 "${meta.case_id}.chip_variants.tsv", "${meta.case_id}.chip_summary.json"]
+    def inputs = names.collect { source.resolve(it) }
+    def vcf = source.resolve("pave/${meta.case_id}.chip.annotated.vcf.gz")
+    inputs.add(vcf)
+    def index = source.resolve("pave/${meta.case_id}.chip.annotated.vcf.gz.tbi")
+    if (index.exists()) inputs.add(index)
+    if (inputs.any { !it.isFile() }) error 'Required completed CH inputs are missing'
+    def purity = file("${meta.results_case_dir}/purple/${meta.tumour_sample}.purple.purity.tsv", checkIfExists: true)
+    BLOOD_CH_REVIEW(Channel.value(tuple(OptionalMetadata.copyCase(meta), inputs, purity, planFile)))
 }

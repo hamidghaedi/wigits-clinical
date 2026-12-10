@@ -2,6 +2,7 @@
 # Owner-operated submission of a prepared original-FASTQ native case.
 set -euo pipefail
 manifest= config= controller_time= dependency= blood_ch=false resume=false
+existing_ch=
 controller=slurm monitor=false task_config= fir_recovery=false star_min_hours=12 recovery_nodes=fc30622,fc30628
 MONITOR_SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 entry=native original_run= recovery_workflow= existing_predictions= existing_export= storage_policy=
@@ -15,7 +16,8 @@ while (($#)); do
         --controller) controller="${2:?slurm or login required}"; shift 2 ;;
         --manifest) manifest="${2:?CSV required}"; shift 2 ;;
         --config) config="${2:?site.env required}"; shift 2 ;;
-        --entry) entry="${2:?native, optional, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
+        --existing-ch) existing_ch="${2:?Existing completed CH call directory required}"; shift 2 ;;
+        --entry) entry="${2:?native, optional, ch-review, neo-prepare, neo-predict or neo-review required}"; shift 2 ;;
         --run-dir) original_run="${2:?original native run root required}"; shift 2 ;;
         --workflow-dir) recovery_workflow="${2:?pinned workflow directory required}"; shift 2 ;;
         --storage-policy) storage_policy="${2:?storage policy JSON required}"; shift 2 ;;
@@ -27,7 +29,7 @@ while (($#)); do
         --resume) resume=true; shift ;;
         -h|--help)
             echo 'Usage: run_native_fir.sh [--task-config recovery.config with --resume] --manifest samplesheet.csv --config site.env [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--blood-ch] [--resume] [--monitor] [--controller slurm|login]'
-            echo 'Or: run_native_fir.sh --entry optional|neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
+            echo 'Or: run_native_fir.sh --entry optional|ch-review|neo-prepare|neo-predict|neo-review --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--existing-export DIR] [--existing-predictions DIR] [--existing-ch DIR] [--dependency TYPE:JOBID] [--controller-time D-HH:MM:SS] [--resume]'
             echo 'Native recovery: --resume --run-dir ORIGINAL_RUN --workflow-dir PINNED_WORKFLOW [--storage-policy POLICY] [--task-config CONFIG]'
             echo 'Fir alignment recovery: --resume --workflow-dir PINNED_WORKFLOW --fir-recovery [--star-min-hours 12] [--recovery-exclude-nodes fc30622,fc30628]'
             exit 0 ;;
@@ -36,7 +38,7 @@ while (($#)); do
 done
 case "$entry" in
     native)
-        [[ -z "$existing_predictions$existing_export" ]] || { echo 'Optional inputs require an optional entry' >&2; exit 2; }
+        [[ -z "$existing_predictions$existing_export$existing_ch" ]] || { echo 'Optional inputs require an optional entry' >&2; exit 2; }
         if [[ -n "$original_run" ]]; then
             [[ "$resume" == true && -z "$manifest$config" ]] || { echo 'Native --run-dir requires --resume and reuses its frozen package' >&2;exit 2; }
             original_run="$(readlink -f "$original_run")"
@@ -46,12 +48,18 @@ case "$entry" in
         [[ -z "$storage_policy" || -n "$recovery_workflow" ]] || { echo '--storage-policy requires explicit --workflow-dir' >&2;exit 2; }
         manifest="$(readlink -f "${manifest:?Use --manifest}")"
         config="$(readlink -f "${config:?Use --config}")" ;;
-    optional|neo-prepare|neo-predict|neo-review)
+    optional|neo-prepare|neo-predict|neo-review|ch-review)
         [[ -z "$storage_policy" ]] || { echo '--storage-policy is for native resumes' >&2;exit 2; }
         [[ -z "$manifest$config" && "$blood_ch" == false ]] || { echo 'Optional entries reuse --run-dir package/site.env and options' >&2; exit 2; }
         original_run="$(readlink -f "${original_run:?Use --run-dir}")"
         recovery_workflow="$(readlink -f "${recovery_workflow:?Use --workflow-dir for the new pinned source}")"
         config="$original_run/package/site.env"
+        if [[ "$entry" == ch-review ]]; then
+            existing_ch="$(readlink -f "${existing_ch:?Use --existing-ch for review-only recovery}")"
+            [[ -z "$existing_predictions$existing_export" ]] || { echo 'CH review does not use neo inputs' >&2; exit 2; }
+        elif [[ -n "$existing_ch" ]]; then
+            echo '--existing-ch is only for --entry ch-review' >&2; exit 2
+        fi
         if [[ "$entry" == optional && -n "$existing_predictions$existing_export" ]]; then
             echo "Optional recovery uses its original selected configuration, without an existing export/prediction override" >&2; exit 2
         fi
@@ -119,6 +127,8 @@ fi
 # CLI overrides the prepared site value; old packages use the measured default.
 if [[ "$entry" == native ]]; then
     controller_time="${controller_time:-${WIGITS_CONTROLLER_TIME:-4-00:00:00}}"
+elif [[ "$entry" == ch-review ]]; then
+    controller_time="${controller_time:-04:00:00}"
 else
     controller_time="${controller_time:-1-00:00:00}"
 fi
@@ -144,17 +154,22 @@ if [[ "$entry" != native ]]; then
         fi
     fi
     recovery="$original_run/extensions/recovery/native-intake-v1.9.0/$entry"
+    if [[ "$entry" == ch-review ]]; then
+        recovery="$original_run/extensions/recovery/$(basename "$(dirname "$recovery_workflow")")/$entry"
+    fi
     mkdir -p "$original_run/logs" "$recovery/state"
     if [[ -f "$recovery/state/head_job.txt" ]]; then
         $resume || { echo 'Already submitted; use --resume after the previous recovery head ends' >&2; exit 2; }
         previous="$(cat "$recovery/state/head_job.txt")"
         [[ -z "$(squeue -h -j "$previous" -o '%i')" ]] || { echo "Recovery head $previous is still active" >&2; exit 2; }
     fi
+    optional_args=("$original_run" "$entry" "$existing_predictions" "$existing_export")
+    [[ "$entry" != ch-review ]] || optional_args+=("$existing_ch")
     job="$(sbatch --parsable --account="$SLURM_ACCOUNT_CPU" --time="$controller_time" "${exclude_args[@]}" "${dependency_args[@]}" \
         --job-name="${original_run##*/}-$entry" --chdir="$original_run" \
         --output="$original_run/logs/$entry-%j.out" --error="$original_run/logs/$entry-%j.err" \
         --export="ALL,WIGITS_RECOVERY_WORKFLOW=$recovery_workflow" \
-        "$recovery_workflow/run_optional_recovery.sbatch" "$original_run" "$entry" "$existing_predictions" "$existing_export")"
+        "$recovery_workflow/run_optional_recovery.sbatch" "${optional_args[@]}")"
     printf '%s\n' "${job%%;*}" > "$recovery/state/head_job.txt"
     printf '%s\n' "$controller_time" > "$recovery/state/head_walltime.txt"
     printf '%s\n' "${dependency:-none}" > "$recovery/state/head_dependency.txt"

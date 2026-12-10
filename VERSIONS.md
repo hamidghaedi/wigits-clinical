@@ -233,3 +233,10 @@ large RNA BAMs while preserving all analytical settings; see docs/releases/nativ
 Explicit Oncoanalyser3.0.1/ORANGE5.0.3 source overlay and package reference-version
 binding, preserving historical defaults. Validated new Frontenac intake only;
 existing jobs/workers remain pinned. See docs/releases/native-intake-v1.10.0.md.
+
+## native-intake/v1.10.1
+
+Stable high-depth binomial tail and an explicit CH review-only recovery through
+the existing Nextflow launcher, preserving completed native/CH-calling/RNA work.
+Historical bindings and unrelated entry/cache behavior remain unchanged. See
+[release note](docs/releases/native-intake-v1.10.1.md).

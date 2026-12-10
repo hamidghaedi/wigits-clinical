@@ -10,7 +10,12 @@ RUN_DIR="$(readlink -m "${2:?extension execution root required}")"
 shift 2
 mkdir -p "$RUN_DIR/state" "$RUN_DIR/logs"
 cd "$RUN_DIR"
-python3 "$HERE/optional_extensions.py" plan --config "$CONFIG" --out "$RUN_DIR/state/plan.json"
+if [[ "${WIGITS_EXTENSIONS_ENTRY:-}" == REVIEW_EXISTING_CH ]]; then
+    python3 "$HERE/ch_review_recovery.py" plan --config "$CONFIG" \
+      --source "${WIGITS_CH_REVIEW_SOURCE:?Existing CH output required}" --out "$RUN_DIR/state/plan.json"
+else
+    python3 "$HERE/optional_extensions.py" plan --config "$CONFIG" --out "$RUN_DIR/state/plan.json"
+fi
 # Nextflow and Apptainer must already be loaded by the caller. A site config is
 # explicit for standalone execution, and inherited from the native launcher.
 site_config="${WIGITS_EXTENSIONS_SITE_CONFIG:-$HERE/conf/frontenac.config}"

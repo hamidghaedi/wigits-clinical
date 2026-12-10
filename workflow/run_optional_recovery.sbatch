@@ -11,8 +11,12 @@ RUN="$(readlink -f "${1:?original native run root required}")"
 ENTRY="${2:?optional, neo-prepare, neo-predict or neo-review required}"
 PREDICTIONS="${3:-}"
 EXPORT="${4:-}"
-case "$ENTRY" in optional|neo-prepare|neo-predict|neo-review) ;; *) echo 'Unsupported optional entry' >&2; exit 2 ;; esac
+CH_SOURCE="${5:-}"
+case "$ENTRY" in optional|neo-prepare|neo-predict|neo-review|ch-review) ;; *) echo 'Unsupported optional entry' >&2; exit 2 ;; esac
 RECOVERY="$RUN/extensions/recovery/native-intake-v1.9.0/$ENTRY"
+if [[ "$ENTRY" == ch-review ]]; then
+    RECOVERY="$RUN/extensions/recovery/$(basename "$(dirname "$HERE")")/$ENTRY"
+fi
 source "$RUN/package/site.env"
 unset SBATCH_DEPENDENCY
 set +u
@@ -35,6 +39,10 @@ PY
 extra=()
 case "$ENTRY" in
     optional) export WIGITS_EXTENSIONS_ENTRY=OPTIONAL_EXTENSIONS ;;
+    ch-review)
+        export WIGITS_EXTENSIONS_ENTRY=REVIEW_EXISTING_CH
+        export WIGITS_CH_REVIEW_SOURCE="${CH_SOURCE:?Use --existing-ch}"
+        extra=(--existing_ch "$CH_SOURCE") ;;
     neo-prepare) export WIGITS_EXTENSIONS_ENTRY=PREPARE_EXISTING_NEO ;;
     neo-predict) export WIGITS_EXTENSIONS_ENTRY=PREDICT_EXISTING_NEO ;;
     neo-review)
@@ -49,3 +57,7 @@ mkdir -p "$RECOVERY/state"
 printf '%s\n' "$HERE" > "$RECOVERY/state/recovery_workflow.txt"
 bash "$HERE/run_optional_extensions.sh" "$RUN/package/optional_extensions.json" "$RECOVERY" \
     --case_id "$case_id" "${extra[@]}"
+
+if [[ "$ENTRY" == ch-review ]]; then
+    python3 "$HERE/ch_review_recovery.py" adopt --run-dir "$RUN" --recovery "$RECOVERY"
+fi
