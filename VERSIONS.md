@@ -227,3 +227,9 @@ configuration/image generation overlap; see docs/releases/native-intake-v1.9.5.m
 
 `native-intake/v1.9.6` adds the explicit Narval shared-spill route for very
 large RNA BAMs while preserving all analytical settings; see docs/releases/native-intake-v1.9.6.md.
+
+## native-intake/v1.10.0
+
+Explicit Oncoanalyser3.0.1/ORANGE5.0.3 source overlay and package reference-version
+binding, preserving historical defaults. Validated new Frontenac intake only;
+existing jobs/workers remain pinned. See docs/releases/native-intake-v1.10.0.md.

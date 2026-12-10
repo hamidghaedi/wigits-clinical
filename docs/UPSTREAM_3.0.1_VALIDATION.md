@@ -88,3 +88,11 @@ Sources: [official release](https://github.com/nf-core/oncoanalyser/releases/tag
 The three incoming glioma cases remain held by the original stale-stack currency
 check. The current=true 3.0.1 check is separate. Transfers/restoration continue;
 do not update the new-case profile or admission gate before the remaining review.
+
+## December10 decision
+
+Both native validation workflows completed successfully. Comparison and direct
+review support admission of the three new cases on the explicitly pinned stack.
+See [completed validation and explained differences](releases/native-intake-v1.10.0.md).
+The earlier December9 status above is retained as history, not current status.
+No existing execution is repointed.
