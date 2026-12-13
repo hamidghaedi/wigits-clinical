@@ -1,11 +1,11 @@
 // Metadata-only retry fixture; sparse BAM is sized, never read as sequence.
 process SAMTOOLS_SORT {
+    errorStrategy 'retry'
+    maxRetries 1
     input:
     tuple val(meta), path(bam)
     output:
     path 'allocation.tsv'
-    errorStrategy 'retry'
-    maxRetries 1
     script:
     """
     printf '%s\\t%s\\t%s\\t%s\\n' '${task.attempt}' '${task.time.toHours()}' '${task.cpus}' '${task.memory.toGiga()}' > allocation.tsv
