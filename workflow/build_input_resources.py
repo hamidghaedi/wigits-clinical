@@ -60,6 +60,27 @@ def rna_allocation(stage, input_bytes):
     return result
 
 
+NARVAL_RNA_SORT_TIME_POLICY = 'narval-rna-sort-time-v1'
+
+
+def narval_rna_sort_time(input_bytes, attempt=1):
+    """Conservative Narval I/O envelope, not a fitted runtime prediction.
+
+    Two 808-GiB local-spill sorts exhausted 10h; shared-final I/O remains
+    variable. Keep allocation independent of the generic CPU/RAM policy.
+    """
+    if input_bytes <= 0 or attempt not in (1, 2):
+        raise ValueError('Narval sort sizing requires positive bytes and attempt 1 or 2')
+    gib = input_bytes / 1024**3
+    base = 2 * math.ceil(max(24, 0.012 * gib + 4) / 2)
+    hours = 2 * math.ceil(base * (1 if attempt == 1 else 1.5) / 2)
+    if hours > 72:
+        raise ValueError('Narval RNA sort exceeds the reviewed 72-hour walltime envelope')
+    return dict(policy=NARVAL_RNA_SORT_TIME_POLICY, time_hours=hours,
+                input_bytes=input_bytes, attempt=attempt,
+                workload_basis='task_unsorted_BAM_bytes')
+
+
 def render_rna_config(stages=None):
     """Native module names/variables; evaluate sizes after preceding tools finish."""
     inputs = {

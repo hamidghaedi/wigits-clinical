@@ -10,10 +10,11 @@ set -u
 repo=$(readlink -f "${1:?repository required}")
 out=$(readlink -m "${2:?new output directory required}")
 recovery="${3:-}"
+resource_site="${4:-generic}"
 mkdir -p "$out"
-python3 - "$repo" "$out" "$recovery" <<'PY'
+python3 - "$repo" "$out" "$recovery" "$resource_site" <<'PY'
 import importlib.util,json,pathlib,sys,math
-repo,out=map(pathlib.Path,sys.argv[1:3]);recovery=sys.argv[3];inputs=out/'inputs';inputs.mkdir(exist_ok=False)
+repo,out=map(pathlib.Path,sys.argv[1:3]);recovery=sys.argv[3];resource_site=sys.argv[4];inputs=out/'inputs';inputs.mkdir(exist_ok=False)
 spec=importlib.util.spec_from_file_location('res',repo/'workflow/build_input_resources.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 expected={}
@@ -22,7 +23,10 @@ for sample,sizes in [('S',[6,100,40,50]),('L',[63,1633,167,299])]:
         with (inputs/(sample+'.'+name)).open('wb') as f:f.truncate(int(gib*1024**3))
     (inputs/(sample+'.bai')).write_bytes(b'x')
     for stage,gib in zip(m.RNA_RESOURCES,sizes):
-        expected[sample+'.'+stage+'.tsv']=m.rna_allocation(stage,int(gib*1024**3))
+        request=m.rna_allocation(stage,int(gib*1024**3))
+        if resource_site=='narval' and stage=='SAMTOOLS_SORT':
+            request['time_hours']=m.narval_rna_sort_time(int(gib*1024**3))['time_hours']
+        expected[sample+'.'+stage+'.tsv']=request
 (out/'expected.json').write_text(json.dumps(expected,indent=2)+'\n')
 (out/'rna.config').write_text(m.render_rna_config())
 (out/'canary.config').write_text("process.executor='local'\nprocess.maxForks=1\nexecutor.cpus=128\nexecutor.memory=1024.GB\nprocess { withName: '.*:READ_ALIGNMENT_RNA:SAMTOOLS_SORT' { scratch=false; beforeScript='' } }\n")

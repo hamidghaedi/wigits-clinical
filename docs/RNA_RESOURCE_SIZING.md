@@ -131,3 +131,21 @@ Private measured source table and Slurm snapshots:
 `/global/scratch/hpc6049/rna_resource_sizing_20261123/measurements.csv`.
 This directory retains the audit label from the preceding session; source
 and recovery observations include November24 UTC.
+
+## Narval RNA-sort walltime (native-intake/v1.10.3)
+
+The generic input-v6 CPU/RAM/sort-buffer rules remain unchanged. Narval adds a
+last-loaded, time-only overlay for fresh runs and explicit runtime recovery.
+Initial hours = round up to2hours of max(24,0.012×unsorted-BAM-GiB+4).
+The existing single retry receives1.5× that base, rounded up to2hours; requests
+above72hours fail for review. No extra retry or changed error classification is
+introduced. The node-local spill guard still caps input storage independently.
+
+Evidence: KQ0031 has808.10GiB of STAR BAM and two approximately9h59m executions
+under10h/64CPU/112GiB, reaching merge with node-local spill active. This failure
+pattern is consistent with walltime exhaustion; direct Slurm accounting remains
+an owner-side confirmation. KQ0010's1964.64GiB local-spill sort completed after a
+longer allocation. This is a conservative I/O allowance, not a fitted timing
+model. Requests are24/36h for the former and28/42h for the latter (initial/retry).
+New policy changes no DNA, STAR, ESVEE, CPU, memory, sort arguments or storage.
+See conf/narval_rna_sort_walltime.config and the published canary results.
