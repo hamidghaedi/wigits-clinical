@@ -1,0 +1,77 @@
+{
+  "status": "PASS",
+  "source_commit": "31f5873fa11daa965560e77da0e95315d134ab30",
+  "scope": "published-source Slurm allocation; nested executor local",
+  "actual_native_samtools": true,
+  "all_100000_records_preserved": true,
+  "time_only_change_preserves_native_sort_and_unrelated_cache": true,
+  "generic_CPU_RAM_and_other_RNA_stage_rules_unchanged": true,
+  "retry_allocations": [
+    [
+      1,
+      24,
+      64,
+      112
+    ],
+    [
+      2,
+      36,
+      64,
+      112
+    ]
+  ],
+  "resume_after_two_old_failures": [
+    1,
+    24,
+    64,
+    112
+  ],
+  "production_genomic_inputs_used": false,
+  "real_24h_or_36h_runtime_benchmarked": false,
+  "resource_results": {
+    "status": "PASS",
+    "scope": "metadata-only task directive resolution under Slurm",
+    "observed": {
+      "S.STAR_ALIGN.tsv": [
+        64,
+        112,
+        2
+      ],
+      "S.SAMTOOLS_SORT.tsv": [
+        64,
+        80,
+        24
+      ],
+      "S.GATK4_MARKDUPLICATES.tsv": [
+        8,
+        128,
+        12
+      ],
+      "S.ISOFOX.tsv": [
+        64,
+        160,
+        2
+      ],
+      "L.STAR_ALIGN.tsv": [
+        64,
+        128,
+        6
+      ],
+      "L.SAMTOOLS_SORT.tsv": [
+        64,
+        160,
+        24
+      ],
+      "L.GATK4_MARKDUPLICATES.tsv": [
+        8,
+        128,
+        22
+      ],
+      "L.ISOFOX.tsv": [
+        64,
+        176,
+        3
+      ]
+    }
+  }
+}
