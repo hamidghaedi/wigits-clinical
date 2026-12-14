@@ -105,11 +105,12 @@ shutil.copy2(native/'region.sorted.bam',work/'Aligned.out.bam')
 manifest=dict(case_id='TEST',analysis_id='fixture',run_directory=str(run),runnable_libraries=dict(rna=dict(sample_submitter_id='TEST-RNA')),files=[dict(sample_id='TEST-RNA',run_id='R')])
 (run/'package/case_manifest.json').write_text(json.dumps(manifest))
 (run/'state/native_workflow_completed.json').write_text(json.dumps(dict(status='COMPLETED',native_exit=0,run_id='fixture')))
+(run/'state/head_job.txt').write_text(os.environ['SLURM_JOB_ID'])
 p=run/'results/pipeline_info';p.mkdir()
 (p/'execution_trace_fixture.txt').write_text('hash\tname\tstatus\texit\naa/123456\tNFCORE_ONCOANALYSER:WGTS:READ_ALIGNMENT_RNA:STAR_ALIGN (TEST)\tCOMPLETED\t0\n')
 PY
 python3 "$repo/workflow/cleanup_completed_run.py" --run-dir "$out/cleanup_fixture" \
-  --alignment-intermediates-only --samtools-image "$image" --apply > cleanup.json
+  --alignment-intermediates-only --samtools-image "$image" --apply --controller-hook "$SLURM_JOB_ID" > cleanup.json
 [[ ! -e "$out/cleanup_fixture/work/aa/123456789/Aligned.out.bam" ]]
 [[ -s "$out/cleanup_fixture/work/aa/123456789/Log.final.out" ]]
 [[ -s "$out/cleanup_fixture/state/data_management/restart.csv" ]]

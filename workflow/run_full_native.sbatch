@@ -112,7 +112,7 @@ if [[ "${WIGITS_SITE_CONFIG:-}" == */narval.config ]]; then
     cleanup_home="${RESUME_RUNTIME:-$PACKAGE/workflow}"
     if [[ -f "$cleanup_home/conf/narval_full_local.version" ]]; then
         python3 "$cleanup_home/cleanup_completed_run.py" --run-dir "$RUN_DIR" \
-            --alignment-intermediates-only --apply \
+            --alignment-intermediates-only --apply --controller-hook "${SLURM_JOB_ID:?Narval cleanup hook requires its Slurm controller}" \
             --samtools-image "$CONTAINER_DIR/quay.io-biocontainers-samtools-1.21--h50ea8bc_0.img"
     fi
 fi

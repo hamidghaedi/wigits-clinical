@@ -10,6 +10,7 @@ No data hashing, archive recall or deletion outside the named run is performed.
 import argparse
 import csv
 import fcntl
+import getpass
 from datetime import datetime, timezone
 import json
 import os
@@ -21,7 +22,24 @@ import subprocess
 VERSION = '0.2.0'
 
 
-def alignment_intermediates(root, apply=False, image=None, held=False):
+def ensure_idle(root, controller_job=None):
+    head=(root/'state/head_job.txt').read_text().strip()
+    if not head.isdecimal():
+        raise ValueError('Literal recorded controller job is required')
+    if controller_job and (str(controller_job)!=head or os.environ.get('SLURM_JOB_ID')!=head):
+        raise ValueError('Cleanup hook must be its own recorded Slurm controller')
+    output=subprocess.check_output(['squeue','--noheader','-u',getpass.getuser(),
+                                   '--format','%i|%T|%Z'],text=True)
+    for line in output.splitlines():
+        parts=line.strip().split('|',2)
+        if len(parts)!=3:raise ValueError('Cannot safely parse active queue')
+        job,state,work=[p.strip() for p in parts]
+        if controller_job and job==head:continue
+        if job==head or (work not in ('','N/A','(null)') and Path(work).resolve().is_relative_to(root)):
+            raise ValueError('Active case job blocks intermediate cleanup: '+job)
+
+
+def alignment_intermediates(root, apply=False, image=None, held=False, controller_job=None):
     """Narval completed-native checkpoint; never retire inputs or final products.
 
     Successful native tasks only. Frozen trace hashes identify bounded work
@@ -97,6 +115,7 @@ def alignment_intermediates(root, apply=False, image=None, held=False):
                 created_at=now(),files=list(found.values()),retained=[identity(p) for p in retained])
     if not apply:
         return plan
+    ensure_idle(root,controller_job)
     if not image or not Path(image).is_file():
         raise ValueError('Pinned SAMtools image is required for final-BAM quickcheck')
     # Read only headers/end markers, not a second full BAM scan.
@@ -201,11 +220,12 @@ def main():
     parser.add_argument('--alignment-intermediates-only', action='store_true')
     parser.add_argument('--samtools-image', type=Path)
     parser.add_argument('--held', action='store_true', help='Explicitly held cases refuse intermediate cleanup')
+    parser.add_argument('--controller-hook', help='Internal hook: must match SLURM_JOB_ID and the recorded case head')
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     root = args.run_dir.resolve(strict=True)
     if args.alignment_intermediates_only:
-        print(json.dumps(alignment_intermediates(root,args.apply,args.samtools_image,args.held),indent=2))
+        print(json.dumps(alignment_intermediates(root,args.apply,args.samtools_image,args.held,args.controller_hook),indent=2))
         return
     if not all((args.input_plan,args.head_job,args.release_dir,args.plan)):
         parser.error('Legacy cleanup requires --input-plan --head-job --release-dir --plan')

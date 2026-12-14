@@ -67,13 +67,13 @@ class LocalSpillTests(unittest.TestCase):
 
 class WholeLocalTests(LocalSpillTests):
     def test_whole_task_requires_local_cwd(self):
-        r=subprocess.run(['bash',str(HELPER),'--whole-task','1'],cwd=self.work,env=self.env,capture_output=True,text=True)
+        r=subprocess.run(['bash',str(HELPER),'--whole-task','1',str(self.work)],cwd=self.work,env=self.env,capture_output=True,text=True)
         self.assertNotEqual(r.returncode,0)
         task=self.local/'task';task.mkdir()
-        r=subprocess.run(['bash',str(HELPER),'--whole-task','1'],cwd=task,env=self.env,capture_output=True,text=True)
+        r=subprocess.run(['bash',str(HELPER),'--whole-task','1',str(task)],cwd=self.work,env=self.env,capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
         self.assertIn('final_output=node_local',r.stdout)
-        r=subprocess.run(['bash',str(HELPER),'--whole-task',str(10**15)],cwd=task,env=self.env,capture_output=True,text=True)
+        r=subprocess.run(['bash',str(HELPER),'--whole-task',str(10**15),str(task)],cwd=self.work,env=self.env,capture_output=True,text=True)
         self.assertNotEqual(r.returncode,0)
 
     def test_current_profile_admits_combined_storage_without_shared_fallback(self):

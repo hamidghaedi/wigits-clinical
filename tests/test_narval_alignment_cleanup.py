@@ -32,6 +32,9 @@ class AlignmentCleanup(unittest.TestCase):
         self.trace=self.file('results/pipeline_info/execution_trace_test.txt',b'')
         self.trace.write_text('hash\tname\tstatus\texit\naa/123456\tNFCORE_ONCOANALYSER:WGTS:READ_ALIGNMENT_RNA:STAR_ALIGN (TEST)\tCOMPLETED\t0\n')
         self.image=self.file('image.img',b'fixture')
+        self.file('state/head_job.txt',b'123')
+        self.idle=patch.object(m.subprocess,'check_output',return_value='')
+        self.idle.start();self.addCleanup(self.idle.stop)
 
     def file(self,name,data):
         p=self.run/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data);return p
@@ -110,6 +113,24 @@ class AlignmentCleanup(unittest.TestCase):
         held=self.file('work/bb/abcdef999/other.bam',b'held')
         link=self.bam.parent/'reference.bam';link.symlink_to(held)
         self.apply();self.assertTrue(held.exists());self.assertTrue(link.is_symlink())
+
+    def test_active_head_or_child_blocks_cleanup(self):
+        for reply in ['123|RUNNING|/other\n','456|RUNNING|'+str(self.bam.parent)+'\n']:
+            with patch.object(m.subprocess,'check_output',return_value=reply):
+                with self.assertRaises(ValueError):self.apply()
+            self.assertTrue(self.bam.exists())
+
+    def test_queue_failure_is_not_assumed_idle(self):
+        import subprocess
+        with patch.object(m.subprocess,'check_output',side_effect=subprocess.CalledProcessError(1,'squeue')):
+            with self.assertRaises(subprocess.CalledProcessError):self.apply()
+        self.assertTrue(self.bam.exists())
+
+    def test_internal_hook_requires_matching_actual_controller(self):
+        with patch.dict(os.environ,SLURM_JOB_ID='999'):
+            with self.assertRaises(ValueError):m.ensure_idle(self.run,'123')
+        with patch.dict(os.environ,SLURM_JOB_ID='123'),patch.object(m.subprocess,'check_output',return_value='123|RUNNING|'+str(self.run)+'\n'):
+            m.ensure_idle(self.run,'123')
 
 
 if __name__=='__main__':unittest.main()

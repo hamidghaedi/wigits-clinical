@@ -5,7 +5,8 @@ if [[ "${1:-}" == --whole-task ]]; then
     required_kib=${2:?combined spill and output free KiB required}
     [[ "$required_kib" =~ ^[1-9][0-9]*$ ]] || exit 2
     local_root=$(readlink -f "${SLURM_TMPDIR:?RNA sort requires SLURM_TMPDIR}")
-    here=$(pwd -P)
+    # Nextflow creates NXF_SCRATCH before beforeScript, then changes cwd later.
+    here=$(readlink -f "${3:?Nextflow allocated scratch directory required}")
     [[ -d "$local_root" && -w "$local_root" && "$here" == "$local_root"/* ]] || {
         echo 'RNA sort must execute below allocated node-local storage; no shared-work fallback' >&2; exit 2;
     }
