@@ -1,0 +1,44 @@
+{
+  "status": "PASS",
+  "source_commit": "14c41c1d40883cdc7db09e5fba7d483e202b3d29",
+  "cached_tasks": 3,
+  "observed": [
+    {
+      "stage": "SAGE_SOMATIC",
+      "allocations": [
+        [
+          1,
+          6,
+          64,
+          304
+        ],
+        [
+          2,
+          9,
+          64,
+          304
+        ]
+      ]
+    },
+    {
+      "stage": "REDUX",
+      "allocations": [
+        [
+          1,
+          5,
+          64,
+          208
+        ],
+        [
+          2,
+          8,
+          64,
+          208
+        ]
+      ]
+    }
+  ],
+  "scope": "real Nextflow directive resolution in published-source Slurm allocation; nested local executor",
+  "analytical_tools_or_patient_payloads_used": false,
+  "full_patient_runtime_benchmarked": false
+}
