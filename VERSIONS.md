@@ -246,3 +246,7 @@ Historical bindings and unrelated entry/cache behavior remain unchanged. See
 Narval-only local RNA-sort spill with explicit Slurm temporary-disk admission,
 shared final output, no Lustre spill fallback, and late-bound runtime recovery.
 See [release note](docs/releases/native-intake-v1.10.2.md).
+
+Narval operational component: `native-intake/v1.10.4` restores fully local RNA
+sort output and adds checkpointed intermediate-only cleanup. Existing native
+source/reference bindings stay pinned. See docs/releases/native-intake-v1.10.4.md.

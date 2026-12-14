@@ -182,7 +182,7 @@ fi
 run_dir="$RUN_ROOT/${WIGITS_RUN_ID:?Set WIGITS_RUN_ID in the supplied configuration}"
 [[ -z "$original_run" || "$(readlink -f "$run_dir")" == "$original_run" ]] || { echo 'Frozen site.env points to a different original run' >&2;exit 2; }
 package="$run_dir/package"
-if $fir_recovery && [[ -f "$run_dir/state/retired_work_intermediates.json" ]]; then
+if [[ -f "$run_dir/state/retired_work_intermediates.json" ]]; then
     echo 'Work cache is retired; use its recorded final-product recovery, not a native resume' >&2;exit 2
 fi
 mkdir -p "$package" "$run_dir/logs" "$run_dir/state"

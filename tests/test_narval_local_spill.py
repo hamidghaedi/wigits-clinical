@@ -65,4 +65,25 @@ class LocalSpillTests(unittest.TestCase):
         self.assertFalse((self.root/'other').exists())
 
 
+class WholeLocalTests(LocalSpillTests):
+    def test_whole_task_requires_local_cwd(self):
+        r=subprocess.run(['bash',str(HELPER),'--whole-task','1'],cwd=self.work,env=self.env,capture_output=True,text=True)
+        self.assertNotEqual(r.returncode,0)
+        task=self.local/'task';task.mkdir()
+        r=subprocess.run(['bash',str(HELPER),'--whole-task','1'],cwd=task,env=self.env,capture_output=True,text=True)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertIn('final_output=node_local',r.stdout)
+        r=subprocess.run(['bash',str(HELPER),'--whole-task',str(10**15)],cwd=task,env=self.env,capture_output=True,text=True)
+        self.assertNotEqual(r.returncode,0)
+
+    def test_current_profile_admits_combined_storage_without_shared_fallback(self):
+        s=(ROOT/'workflow/conf/narval_rna_sort_storage.config').read_text()
+        self.assertIn("scratch = '$SLURM_TMPDIR'",s)
+        self.assertIn('0.22d * gib + 32d',s)
+        self.assertIn('requiredGiB > 760',s)
+        self.assertIn('--tmp=',s)
+        self.assertIn('--whole-task',s)
+        self.assertIn("stageOutMode = 'rsync'",s)
+
+
 if __name__ == '__main__': unittest.main()

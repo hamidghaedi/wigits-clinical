@@ -69,7 +69,7 @@ bash "$PACKAGE/workflow/run_oncoanalyser_frontenac.sh" \
 
 # The native receipt is independent of the selected downstream research work.
 # Absent configuration preserves the historical native execution exactly.
-if [[ -f "$PACKAGE/optional_extensions.json" ]]; then
+if [[ -f "$PACKAGE/optional_extensions.json" || "${WIGITS_SITE_CONFIG:-}" == */narval.config ]]; then
     python3 - "$RUN_DIR/state/native_workflow_completed.json" "$RUN_ID" <<'PY'
 import json, sys
 from datetime import datetime, timezone
@@ -77,6 +77,8 @@ with open(sys.argv[1], 'w') as stream:
     json.dump(dict(run_id=sys.argv[2], status='COMPLETED', native_exit=0,
                    recorded_at=datetime.now(timezone.utc).isoformat()), stream, indent=2)
 PY
+fi
+if [[ -f "$PACKAGE/optional_extensions.json" ]]; then
     # Modules loaded in the native child shell do not persist in this shell.
     set +u
     source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
@@ -101,6 +103,18 @@ PY
     fi
     bash "$optional_home/run_optional_extensions.sh" \
         "$PACKAGE/optional_extensions.json" "$RUN_DIR/extensions" "${optional_args[@]}"
+fi
+
+# Narval alone retires reproducible alignment intermediates after native and
+# selected optional success, keeping final BAMs/indexes and a restart checkpoint.
+# No return receipt is needed for these intermediates; final custody is unchanged.
+if [[ "${WIGITS_SITE_CONFIG:-}" == */narval.config ]]; then
+    cleanup_home="${RESUME_RUNTIME:-$PACKAGE/workflow}"
+    if [[ -f "$cleanup_home/conf/narval_full_local.version" ]]; then
+        python3 "$cleanup_home/cleanup_completed_run.py" --run-dir "$RUN_DIR" \
+            --alignment-intermediates-only --apply \
+            --samtools-image "$CONTAINER_DIR/quay.io-biocontainers-samtools-1.21--h50ea8bc_0.img"
+    fi
 fi
 
 # A legacy resume keeps the original scientific wrapper/resources/work/cache.
