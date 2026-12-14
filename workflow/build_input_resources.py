@@ -10,7 +10,8 @@ processes use 64 CPUs above 250 million input reads, otherwise 16.
 Memory and walltime increase with stage-relevant units, with explicit
 floors. This is conservative first-full-case extrapolation, not a fitted or
 universally runtime-validated performance model. Native scientific code and
-arguments remain unchanged. No retry-based sizing is substituted for this plan.
+arguments remain unchanged. Fir can select a prospective time-only envelope
+with a bounded allowance on the existing retry.
 """
 import argparse
 import csv

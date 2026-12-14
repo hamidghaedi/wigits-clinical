@@ -65,3 +65,9 @@ sizing and bounds. `tests/run_fir_walltime_canary.sbatch` runs real Nextflow
 under Slurm with metadata-only local fixture tasks, verifies REDUX/SAGE retry
 requests, and requires all three unchanged commands to remain CACHED after the
 walltime update. It is not a full-patient performance benchmark.
+
+A dynamic time directive needs a saved Nextflow task context to reuse an older
+static-time cache entry. The cache canary uses metadata-dependent outputs, as
+the native SAGE module does. A deliberately context-free development fixture
+exposed this limitation; unchanged hashes alone are not sufficient proof of
+cache reuse. Never retrofit this new config into existing frozen executions.

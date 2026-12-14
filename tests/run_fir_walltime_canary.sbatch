@@ -31,7 +31,7 @@ s=(repo/'tests/fir_walltime_canary.nf').read_text()
 a=s.index('    script:');b=s.index('\n}',a)
 # Replace both scripts with stable commands for the cache-preservation test.
 import re
-s=re.sub(r'    script:\n    """.*?    """', '    script:\n    """\n    echo stable > allocation.tsv\n    """',s,count=2,flags=re.S)
+s=re.sub(r'    script:\n    """.*?    """', '    script:\n    """\n    echo stable > ${meta.sample_id}.allocation.tsv\n    """',s,count=2,flags=re.S)
 (out/'cache.nf').write_text(s)
 PY
 cd "$out"
@@ -50,7 +50,7 @@ for stage,want in expected.items():
     allocations=[]
     for row in rows:
         a,b=row['hash'].split('/');work=next((out/'retry-work'/a).glob(b+'*'))
-        allocations.append([int(x) for x in (work/'allocation.tsv').read_text().split()])
+        allocations.append([int(x) for x in next(work.glob('*.allocation.tsv')).read_text().split()])
     base=want['time_hours'];assert allocations==[[1,base,want['cpus'],want['memory_gb']],[2,math.ceil(base*1.5),want['cpus'],want['memory_gb']]],allocations
     assert [r['status'] for r in rows]==['FAILED','COMPLETED'],rows
     observed.append(dict(stage=stage,allocations=allocations))

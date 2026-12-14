@@ -5,10 +5,10 @@ process REDUX {
     input:
     val meta
     output:
-    path 'allocation.tsv'
+    path "${meta.sample_id}.allocation.tsv"
     script:
     """
-    printf '%s\\t%s\\t%s\\t%s\\n' '${task.attempt}' '${task.time.toHours()}' '${task.cpus}' '${task.memory.toGiga()}' > allocation.tsv
+    printf '%s\\t%s\\t%s\\t%s\\n' '${task.attempt}' '${task.time.toHours()}' '${task.cpus}' '${task.memory.toGiga()}' > ${meta.sample_id}.allocation.tsv
     [[ '${params.mode}' != retry || '${task.attempt}' != 1 ]]
     """
 }
@@ -18,10 +18,10 @@ process SAGE_SOMATIC {
     input:
     val meta
     output:
-    path 'allocation.tsv'
+    path "${meta.sample_id}.allocation.tsv"
     script:
     """
-    printf '%s\\t%s\\t%s\\t%s\\n' '${task.attempt}' '${task.time.toHours()}' '${task.cpus}' '${task.memory.toGiga()}' > allocation.tsv
+    printf '%s\\t%s\\t%s\\t%s\\n' '${task.attempt}' '${task.time.toHours()}' '${task.cpus}' '${task.memory.toGiga()}' > ${meta.sample_id}.allocation.tsv
     [[ '${params.mode}' != retry || '${task.attempt}' != 1 ]]
     """
 }

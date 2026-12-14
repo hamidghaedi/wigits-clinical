@@ -1,6 +1,9 @@
 import copy
 import importlib.util
 import os
+import json
+import tempfile
+import sys
 from pathlib import Path
 import subprocess
 import unittest
@@ -68,3 +71,22 @@ class FirWalltimeTests(unittest.TestCase):
             result=subprocess.check_output(['bash','-c',
                 'source "$WIGITS_WORKFLOW_DIR/conf/'+site+'_paths.env"; printf "%s" "${WIGITS_WALLTIME_POLICY:-unset}"'],env=env,text=True)
             self.assertEqual(result,expected)
+
+    def test_standard_site_environment_reaches_the_cli_and_is_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);rows=[]
+            for role in ['tumor','normal']:
+                files=[]
+                for mate in [1,2]:
+                    path=root/f'{role}_{mate}.fq.gz';path.write_bytes(b'x');files.append(str(path))
+                rows.append(','.join([role,role,'dna','fastq',';'.join(files)]))
+            sheet=root/'sheet.csv';sheet.write_text('sample_id,sample_type,sequence_type,filetype,filepath\n'+'\n'.join(rows)+'\n')
+            env=dict(os.environ,WIGITS_WORKFLOW_DIR=str(ROOT/'workflow'),WIGITS_RUN_ROOT=str(root/'run'))
+            args=[sys.executable,str(ROOT/'workflow/build_input_resources.py'),'--samplesheet',str(sheet),
+                  '--out',str(root/'resources.config'),'--evidence',str(root/'resources.json')]
+            subprocess.run(['bash','-c','source "$WIGITS_WORKFLOW_DIR/conf/fir_paths.env"; exec "$@"','sh',*args],env=env,check=True)
+            data=json.loads((root/'resources.json').read_text());self.assertEqual(data['walltime_policy'],m.FIR_WALLTIME_POLICY)
+            self.assertEqual(data['resources']['SAGE_SOMATIC']['time_hours'],4)
+            subprocess.run([*args,'--walltime-policy','legacy'],env=dict(env,WIGITS_WALLTIME_POLICY=m.FIR_WALLTIME_POLICY),check=True)
+            data=json.loads((root/'resources.json').read_text());self.assertEqual(data['walltime_policy'],'legacy')
+            self.assertEqual(data['resources']['SAGE_SOMATIC']['time_hours'],24)
