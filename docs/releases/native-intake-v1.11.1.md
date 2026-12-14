@@ -17,6 +17,8 @@ and NAS path/size checks supersede stale failed delivery status for KQ0122–24.
 Historical failed records remain; no synthetic DELIVERED event, return retry,
 cleanup or new analysis is triggered by the reconciliation sidecars.
 
-Validation results are recorded in `tests/results/fir-future-walltime/` after
-the published-source Slurm canary. Only new packages explicitly selecting this
+Validation:419 unit tests (three skips),66 shell syntax checks, and published-source
+Slurm12564561 COMPLETED0:0. All three fixture commands remained CACHED; real
+Nextflow resolved sample-specific retries without CPU/RAM changes. See
+`tests/results/fir-future-walltime/`. Only new packages explicitly selecting this
 release receive its Fir policy; publication is not permission to alter a live run.
