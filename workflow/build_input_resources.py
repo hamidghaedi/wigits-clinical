@@ -18,10 +18,50 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 
 
 POLICY = 'input-v6'
+
+# Fir-only prospective walltime envelopes. Workload units keep the existing
+# sample/pair compressed-byte or measured-read basis; CPU/RAM are untouched.
+# Hours are conservative allowances, not fitted runtime predictions.
+FIR_WALLTIMES = {
+    'SAGE_SOMATIC': (4, 0.15), 'SAGE_GERMLINE': (2, 0.12),
+    'ESVEE': (4, 0.20), 'VIRUSBREAKEND': (16, 0.40),
+    'AMBER': (2, 0.06), 'COBALT': (2, 0.08),
+    'BAMTOOLS': (2, 0.08), 'CIDER': (2, 0.08),
+    'LILAC': (2, 0.06), 'PURPLE': (2, 0.06),
+    'SAGE_APPEND.*': (2, 0.08), 'LINX_VISUALISER': (2, 0.08),
+    'REDUX': (4, 0.20),
+}
+FIR_WALLTIME_POLICY = 'fir-measured-v1'
+
+
+def fir_walltime(stage, workload_units, attempt=1):
+    if stage not in FIR_WALLTIMES or workload_units < 1 or attempt not in (1,2):
+        raise ValueError('Fir walltime requires a known stage, positive workload and attempt1/2')
+    floor, rate = FIR_WALLTIMES[stage]
+    initial = math.ceil(max(floor,rate*workload_units))
+    request = math.ceil(initial*(1 if attempt==1 else 1.5))
+    if request > 168:
+        raise ValueError('Fir walltime exceeds reviewed seven-day envelope')
+    return request
+
+
+def apply_fir_walltimes(resources, redux):
+    for name, value in resources.items():
+        if name in FIR_WALLTIMES and not value.get('dynamic'):
+            value['time_hours'] = fir_walltime(name,value['workload_units'])
+    for value in redux.values():
+        value['time_hours'] = fir_walltime('REDUX',value['workload_units'])
+
+
+def fir_time_closure(hours):
+    return ("{ if (!(task.attempt in [1,2])) throw new IllegalArgumentException('Fir supports the existing one retry only'); "
+            f"def request = Math.ceil({hours}d * (task.attempt == 1 ? 1d : 1.5d)).toLong(); "
+            "if (request > 168) throw new IllegalArgumentException('Fir time exceeds reviewed limit'); request.h }")
 
 
 # Conservative envelopes from completed native RNA tasks; see RNA_RESOURCE_SIZING.md.
@@ -187,19 +227,27 @@ def redux_plan(libraries):
             for row in libraries if row['role'] in ('tumor', 'normal')}
 
 
-def render_config(resources, redux, completed_cpus=None):
+def render_config(resources, redux, completed_cpus=None, walltime_policy='legacy'):
     lines = ['// input-v6: task-local RNA resources; unchanged input-v4 DNA policies.',
              'process {', '    resourceLimits = [cpus: 64, memory: 768.GB, time: 14.d]']
     for name, v in resources.items():
         if v.get('dynamic'):
             continue
+        time_value = fir_time_closure(v['time_hours']) if walltime_policy==FIR_WALLTIME_POLICY else str(v['time_hours'])+'.h'
         lines.extend([f"    withName: '{name}' {{", f"        cpus = {v['cpus']}",
-                      f"        memory = {v['memory_gb']}.GB", f"        time = {v['time_hours']}.h", '    }'])
+                      f"        memory = {v['memory_gb']}.GB", f"        time = {time_value}", '    }'])
     lines.append("    withName: 'REDUX' {")
     for directive, field, suffix in [('cpus', 'cpus', ''), ('memory', 'memory_gb', '.GB'), ('time', 'time_hours', '.h')]:
-        values = ', '.join(json.dumps(sample) + ':' + str(v[field]) + suffix for sample, v in redux.items())
+        values = ', '.join(json.dumps(sample) + ':' + str(v[field]) + ('' if directive=='time' and walltime_policy==FIR_WALLTIME_POLICY else suffix) for sample, v in redux.items())
+        ending = "value"
+        if directive=='time' and walltime_policy==FIR_WALLTIME_POLICY:
+            # Values are base hours; preserve the original sample binding.
+            ending = "def hours = Math.ceil(value * (task.attempt == 1 ? 1d : 1.5d)).toLong(); if (hours > 168) throw new IllegalArgumentException('Fir time exceeds reviewed limit'); hours.h"
+        guard = ""
+        if directive=='time' and walltime_policy==FIR_WALLTIME_POLICY:
+            guard = "if (!(task.attempt in [1,2])) throw new IllegalArgumentException('Fir supports one retry only'); "
         lines.append(f"        {directive} = {{ def value = [{values}][meta.sample_id]; "
-                     "if (value == null) throw new IllegalArgumentException('Unbound REDUX sample'); value }")
+                     "if (value == null) throw new IllegalArgumentException('Unbound REDUX sample'); " +guard+ending+" }")
     lines.extend(['    }', '}'])
     lines.append((Path(__file__).parent / 'conf/lane_alignment_resources.config').read_text())
     if any(v.get('dynamic') for v in resources.values()):
@@ -277,6 +325,8 @@ def main():
     inputs.add_argument('--samplesheet', type=Path)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--evidence', type=Path, required=True)
+    p.add_argument('--walltime-policy',choices=['legacy',FIR_WALLTIME_POLICY],
+                   default=os.environ.get('WIGITS_WALLTIME_POLICY','legacy'))
     p.add_argument('--completed-alignment-cpus', type=Path,
                    help='Explicit completed task tags/CPU assignments for cache-preserving resume only')
     a = p.parse_args()
@@ -284,13 +334,15 @@ def main():
                  [load_library(role, Path(path)) for role, path in a.library])
     resources = plan(libraries)
     redux = redux_plan(libraries)
+    if a.walltime_policy==FIR_WALLTIME_POLICY:
+        apply_fir_walltimes(resources,redux)
     completed_cpus = json.loads(a.completed_alignment_cpus.read_text()) if a.completed_alignment_cpus else {}
     if any(not isinstance(cpu, int) or cpu < 1 or cpu > 64 for cpu in completed_cpus.values()):
         raise ValueError('Invalid completed alignment CPU assignment')
-    a.out.write_text(render_config(resources, redux, completed_cpus))
+    a.out.write_text(render_config(resources, redux, completed_cpus,a.walltime_policy))
     a.evidence.write_text(json.dumps(dict(policy=POLICY, status='conservative measured-range allowance',
         created_at=datetime.now(timezone.utc).isoformat(), libraries=libraries, resources=resources,
-        redux_samples=redux, completed_alignment_cpus=completed_cpus,
+        redux_samples=redux, completed_alignment_cpus=completed_cpus, walltime_policy=a.walltime_policy,
         alignment_lanes=[lane for row in libraries for lane in row.get('lanes', [])]), indent=2) + '\n')
 
 

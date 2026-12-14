@@ -250,3 +250,10 @@ See [release note](docs/releases/native-intake-v1.10.2.md).
 Narval operational component: `native-intake/v1.10.4` restores fully local RNA
 sort output and adds checkpointed intermediate-only cleanup. Existing native
 source/reference bindings stay pinned. See docs/releases/native-intake-v1.10.4.md.
+
+## Prospective Fir walltimes — December14,2026
+
+`native-intake/v1.11.1` adds Fir-only `fir-measured-v1` sample/caller time sizing;
+CPU/RAM and QC256/512GiB policy unchanged. Includes published v1.10.4 Narval
+local-sort/cleanup and v1.11.0 basic read recovery. Existing frozen executions
+keep their bindings. See [policy](docs/FIR_WALLTIME_SIZING.md).
