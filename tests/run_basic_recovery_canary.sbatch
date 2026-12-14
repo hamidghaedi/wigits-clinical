@@ -4,12 +4,13 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=4G
 #SBATCH --time=00:20:00
-set -euo pipefail
+set -eo pipefail
 release="${1:?published source required}"
 test_root="${2:?new scratch test directory required}"
 mkdir "$test_root"
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load StdEnv/2023 samtools/1.22.1 nextflow/26.04.4
+set -u
 python_bin=/global/software/python/anaconda3-2024.06-1/bin/python3
 "$python_bin" - "$test_root" <<'PY'
 from pathlib import Path
