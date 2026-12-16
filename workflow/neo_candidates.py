@@ -69,6 +69,8 @@ def normalise_variant_key(text: str):
 class CandidateBuilder:
     def __init__(self, results_case_dir, pvacseq_dir, outdir, case, selected_vcf=None, aggregate_report=None):
         self.layout = ni.CaseLayout.from_results_dir(results_case_dir)
+        lilac = self.layout.files.get('lilac_tsv')
+        self.known_hla_alleles = ni.lilac_alleles(lilac) if lilac else []
         self.pvacseq_dir = pvacseq_dir
         self.outdir = outdir
         self.case = case
@@ -80,6 +82,9 @@ class CandidateBuilder:
         os.makedirs(outdir, exist_ok=True)
 
     # -- inputs ---------------------------------------------------------------------------
+    def normalise_allele(self, allele):
+        return ni.normalise_allele(allele, known_alleles=self.known_hla_alleles)
+
     def aggregated_rows(self):
         if self.aggregate_report:
             self.aggregated_path = self.aggregate_report
@@ -105,7 +110,7 @@ class CandidateBuilder:
                 allele = row.get("HLA Allele")
                 if not pep or not allele:
                     continue
-                key = (pep, ni.normalise_allele(allele))
+                key = (pep, self.normalise_allele(allele))
                 ic50 = _f(row.get("Median MT IC50 Score") or row.get("Best MT IC50 Score"))
                 if ic50 is None:
                     continue
@@ -119,7 +124,7 @@ class CandidateBuilder:
         peptides, variants = {}, {}
         if path:
             for row in ni.read_tsv(path):
-                allele = ni.normalise_allele(row["Allele"])
+                allele = self.normalise_allele(row["Allele"])
                 peptides[(row["Peptide"], allele)] = {
                     "neo_likelihood": row.get("Likelihood"),
                     "neo_likelihood_rank": row.get("LikelihoodRank"),
@@ -210,7 +215,7 @@ class CandidateBuilder:
         if not path:
             return out
         for row in ni.read_tsv(path):
-            allele = ni.normalise_allele(row["Allele"])
+            allele = self.normalise_allele(row["Allele"])
             somatic_hits = sum(_f(row.get(k), 0.0) or 0.0 for k in
                                ("SomaticMissense", "SomaticNonsenseOrFrameshift", "SomaticSplice", "SomaticInframeIndel"))
             prev = out.get(allele)
@@ -307,7 +312,7 @@ class CandidateBuilder:
             key = normalise_variant_key(a["ID"])
             som = somatic.get(key, {}) if key else {}
             rsup = rna.get(key, {}) if key else {}
-            allele = ni.normalise_allele(a["Allele"]) if a.get("Allele") else ""
+            allele = self.normalise_allele(a["Allele"]) if a.get("Allele") else ""
             la = lilac.get(allele, {})
             peptide = a.get("Best Peptide", "")
             npep = neo_pep.get((peptide, allele), {})

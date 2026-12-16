@@ -82,6 +82,12 @@ LILAC 2.0 does **not** report `DRB1/3/4/5`; DR typing needs an external typer (p
 
 ## 5. Phasing — SAGE phase sets (+ germline)
 
+HLA protein fields retain two or three digits, including `C*07:298` and
+`B*07:370`. Canonical names are never truncated or replaced. Compact native
+NEO names with variable-width fields are joined against the same case's LILAC
+alleles; ambiguous or unmatched compact names stop rather than guessing a
+different allele. Predictor availability remains a separate check.
+
 The maintained adapter is `workflow/neo_phasing.py` (`sage-lps-to-pvac-hp-v1`).
 It copies all selected somatic anchors into the single-tumour proximal VCF,
 retaining original LPS/LPS_RC and genotypes. Neighbourhood is ±100bp. The main

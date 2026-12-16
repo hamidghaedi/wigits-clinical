@@ -94,6 +94,9 @@ def neo_predict(case, resources, out, threads, commands, prepared):
     sample = case["case_id"]
     prepared = Path(prepared).resolve()
     manifest = json.loads((prepared / (sample + ".interface_manifest.json")).read_text())
+    commands.container('pvactools_image', 'python', HERE / 'neo_hla_support.py',
+                       '--manifest', prepared / (sample + '.interface_manifest.json'),
+                       '--out', out / 'hla_prediction_support.json')
     # Keep the source export read-only. Native sequence alleles and measured
     # RNA support are consumed unchanged, including the single-sample proximal VCF.
     for name, source in (("selected", prepared / (sample + ".somatic.selected.vcf")),
@@ -148,7 +151,13 @@ def neo_review(case, resources, out, threads, commands, prepared, prediction):
                   "--pvacseq-dir", results, "--outdir", out, "--case", sample,
                   "--selected-vcf", Path(prepared) / (sample + ".somatic.selected.vcf"),
                   "--aggregate-report", aggregate, "--genes-of-interest-file", resources["genes_of_interest"]])
-    return dict(status="COMPLETED", reason="RNA-informed independent class-I predictions and native NEO comparison completed")
+    result = dict(status="COMPLETED", reason="RNA-informed independent class-I predictions and native NEO comparison completed")
+    support = Path(prediction) / 'hla_prediction_support.json'
+    if support.is_file():
+        result['hla_prediction_support'] = json.loads(support.read_text())
+        if result['hla_prediction_support']['status'] == 'LIMITED':
+            result['reason'] += '; partial predictor coverage, see hla_prediction_support.json'
+    return result
 
 
 def execute(plan, case_id, stage, outdir, threads, prepared=None, prediction=None):

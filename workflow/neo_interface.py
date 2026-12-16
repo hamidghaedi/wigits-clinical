@@ -15,16 +15,30 @@ from dataclasses import dataclass, field
 
 # --- allele naming (interface spec section 6) --------------------------------------------------
 
-_NEO_ALLELE = re.compile(r"^(?P<gene>[A-Z]+[0-9]*)(?P<group>\d{2,3})(?P<protein>\d{2})$")
-_HLA_ALLELE = re.compile(r"^(?:HLA-)?(?P<gene>[A-Z]+[0-9]*)\*(?P<group>\d{2,3}):(?P<protein>\d{2})$")
+_NEO_ALLELE = re.compile(r"^(?P<gene>[A-Z]+[0-9]*)(?P<group>\d{2})(?P<protein>\d{2})$")
+_HLA_ALLELE = re.compile(r"^(?:HLA-)?(?P<gene>[A-Z]+[0-9]*)\*(?P<group>\d{2,3}):(?P<protein>\d{2,3})$")
 CLASS_I_GENES = ("A", "B", "C")
 CLASS_II_GENES = ("DPA1", "DPB1", "DQA1", "DQB1", "DRA", "DRB1", "DRB3", "DRB4", "DRB5")
 
 
-def normalise_allele(allele: str, *, prefix: bool = True) -> str:
+def normalise_allele(allele: str, *, prefix: bool = True, known_alleles=()) -> str:
     """`C1203`, `C*12:03`, `HLA-C*12:03` -> `HLA-C*12:03` (or without prefix)."""
     allele = allele.strip()
-    m = _HLA_ALLELE.match(allele) or _NEO_ALLELE.match(allele)
+    m = _HLA_ALLELE.match(allele)
+    if not m and known_alleles:
+        # Five compact digits can mean 07:370 or 073:70. Only the case's
+        # canonical LILAC calls can disambiguate this; never trim or guess.
+        matches = {normalise_allele(a, prefix=False) for a in known_alleles
+                   if neo_allele(a) == allele.removeprefix('HLA-')}
+        if len(matches) != 1:
+            raise ValueError(f"compact HLA allele has {len(matches)} case bindings: {allele!r}")
+        core = matches.pop()
+        return f"HLA-{core}" if prefix else core
+    if not m:
+        m = _NEO_ALLELE.match(allele)
+        # Prevent the greedy gene group from absorbing an allele-field digit.
+        if m and m['gene'] not in (*CLASS_I_GENES, *CLASS_II_GENES, 'E', 'F', 'G'):
+            m = None
     if not m:
         raise ValueError(f"unrecognised HLA allele: {allele!r}")
     core = f"{m['gene']}*{m['group']}:{m['protein']}"

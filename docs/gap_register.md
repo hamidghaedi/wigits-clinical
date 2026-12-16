@@ -2,6 +2,11 @@
 
 | ID | Gap | Evidence | Resolution | Status |
 | --- | --- | --- | --- | --- |
+| OP-HLA-FIELD-WIDTH | Optional export rejects three-digit HLA protein fields; compact native names can be ambiguous | KQ0042 C*07:298 and Narval KQ0053 B*07:370 export errors | Preserve canonical field widths; resolve compact native names against case LILAC alleles; verify predictor support | in progress |
+| OP-BAM-RECOVERY-RESOURCES | Fixed RECOVER_FASTQS directives override generic site allocations | KQ0109 task12564602 ran8CPU/16GiB and was Slurm OUT_OF_MEMORY | Input-sized process policy with explicit overrides and bounded retry; preserve basic single-pass recovery semantics | in progress |
+
+| ID | Gap | Evidence | Resolution | Status |
+| --- | --- | --- | --- | --- |
 | OP-FIR-FUTURE-TIME | Sample/pair time envelopes greatly exceed successful Fir runtimes and repeat unchanged on retry | December14 Fir diagnostic and retained case accounting/input scopes | Fir-only future-package time envelopes with preserved CPU/RAM, RNA/lane rules and QC floor; explicit one-retry time margin | in progress |
 | OP-NARVAL-LOCAL-FINAL | Local-spill sorting still writes its final merge to slow shared scratch; completed alignment intermediates accumulate while returns wait | December13 Narval audit and retained task accounting | Fully local native sort, explicit disk admission, checkpointed intermediate-only cleanup; no raw/final-product retirement | tested:409 unit tests and Slurm12563468; target Narval admission/full-size recovery pending |
 | OP-FIR-QC-MEMORY | Coverage-only QC OOM after completed science; old depth/size allowance has no escalation | Fir9092675 OOM96GiB and9104089 OOM128GiB; KQ0114 comparator105GiB peak | Fir-only memory directive with bounded confirmed-OOM retry; unchanged value inputs/scripts; cache and accounting canaries | validated by classifier/launcher/legacy-resume tests and22-task cache-preservation Slurm canary; real Fir execution pending owner command |

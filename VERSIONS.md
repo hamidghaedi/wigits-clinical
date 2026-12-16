@@ -1,5 +1,14 @@
 # Release bindings
 
+## native-intake/v1.11.2
+
+Shared optional HLA parsing preserves three-digit protein fields and resolves
+compact native names against case LILAC calls. The pinned predictor image
+records per-allele/model support. Optional basic BAM recovery has configurable
+input-sized CPU/RAM/time instead of fixed process directives. Native science,
+references, current runs and source-retention holds are unchanged. See
+[release note](docs/releases/native-intake-v1.11.2.md).
+
 Repository version: **v0.3.0** (`VERSION`), adding the tested independently
 optional blood CH and RNA-informed neoantigen branches to v0.2.0. Native
 Oncoanalyser/source/reference bindings remain unchanged. See
