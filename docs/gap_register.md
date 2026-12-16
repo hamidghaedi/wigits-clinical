@@ -2,8 +2,8 @@
 
 | ID | Gap | Evidence | Resolution | Status |
 | --- | --- | --- | --- | --- |
-| OP-HLA-FIELD-WIDTH | Optional export rejects three-digit HLA protein fields; compact native names can be ambiguous | KQ0042 C*07:298 and Narval KQ0053 B*07:370 export errors | Preserve canonical field widths; resolve compact native names against case LILAC alleles; verify predictor support | in progress |
-| OP-BAM-RECOVERY-RESOURCES | Fixed RECOVER_FASTQS directives override generic site allocations | KQ0109 task12564602 ran8CPU/16GiB and was Slurm OUT_OF_MEMORY | Input-sized process policy with explicit overrides and bounded retry; preserve basic single-pass recovery semantics | in progress |
+| OP-HLA-FIELD-WIDTH | Optional export rejects three-digit HLA protein fields; compact native names can be ambiguous | KQ0042 C*07:298 and Narval KQ0053 B*07:370 export errors | Preserve canonical field widths; resolve compact native names against case LILAC alleles; verify predictor support; 423unit/69focused tests and Slurm12571652 pass | implemented |
+| OP-BAM-RECOVERY-RESOURCES | Fixed RECOVER_FASTQS directives override generic site allocations | KQ0109 task12564602 ran8CPU/16GiB and was Slurm OUT_OF_MEMORY | Input-sized process policy with explicit overrides and bounded retry; preserve basic single-pass recovery semantics; Slurm12571652 passes executable recovery and overrides | implemented |
 
 | ID | Gap | Evidence | Resolution | Status |
 | --- | --- | --- | --- | --- |
