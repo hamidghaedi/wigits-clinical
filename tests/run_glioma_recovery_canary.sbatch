@@ -7,6 +7,7 @@ set -eo pipefail
 source /cvmfs/soft.computecanada.ca/config/profile/bash.sh
 module load StdEnv/2023 nextflow/26.04.4 apptainer/1.3.5 samtools/1.22.1
 set -u
+export NXF_SYNTAX_PARSER=v1
 src="$(readlink -f "${1:?published source checkout}")"
 out="$(readlink -m "${2:?validation output}")"
 test "$(git -C "$src" rev-parse HEAD)" = "${WIGITS_TEST_SOURCE_SHA:?published commit required}"
