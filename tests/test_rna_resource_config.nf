@@ -16,9 +16,11 @@ process SAMTOOLS_SORT {
     tuple val(meta), path(bam)
     output:
     path "${meta.id}.SAMTOOLS_SORT.tsv"
+    path "${meta.id}.sort_args.txt"
     script:
     """
     printf '%s\t%s\t%s\n' '${task.cpus}' '${task.memory.toGiga()}' '${task.time.toHours()}' > ${meta.id}.SAMTOOLS_SORT.tsv
+    printf '%s\n' '${task.ext.args}' > ${meta.id}.sort_args.txt
     """
 }
 process GATK4_MARKDUPLICATES {

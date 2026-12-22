@@ -89,7 +89,38 @@ def upper_tail(k, n, q):
     """P(X >= k) for X ~ Binomial(n, q)."""
     if not n:
         return ""
-    return max(0.0, 1.0 - sum(math.comb(n, i) * q ** i * (1 - q) ** (n - i) for i in range(k)))
+    if n < 0 or not 0 <= q <= 1:
+        raise ValueError("Invalid binomial depth or probability")
+    if k <= 0:
+        return 1.0
+    if k > n or q == 0:
+        return 0.0
+    if q == 1:
+        return 1.0
+    log_q, log_r = math.log(q), math.log1p(-q)
+
+    def log_mass(i):
+        return (math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+                + i * log_q + (n - i) * log_r)
+
+    # Start on the side away from the mode, where every recurrence ratio is
+    # <=1. Never convert a huge binomial coefficient to float. Sum the upper
+    # tail directly when it is small; subtracting a near-one CDF loses it.
+    def relative_terms(start, upper):
+        term = 1.0
+        yield term
+        indices = range(start, n) if upper else range(start, 0, -1)
+        for i in indices:
+            term *= ((n - i) / (i + 1) * q / (1 - q) if upper
+                     else i / (n - i + 1) * (1 - q) / q)
+            if term == 0:
+                break
+            yield term
+
+    upper = k > n * q
+    start = k if upper else k - 1
+    log_tail = min(0.0, log_mass(start) + math.log(math.fsum(relative_terms(start, upper))))
+    return math.exp(log_tail) if upper else -math.expm1(log_tail)
 
 
 def normal_dna_fraction(purity, ploidy):

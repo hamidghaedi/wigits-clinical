@@ -1,12 +1,30 @@
 # Release bindings
 
-Repository version: **v0.3.0** (`VERSION`), adding the tested independently
+## v0.3.1 / native-intake/v1.11.3 / lab-qc/v0.4.2
+
+Merge the previously published native-intake/v1.11.2 operational history into
+main, preserving its HLA, resource, recovery and worker behavior. The new change
+normalizes DNA/RNA MultiQC header dates to YYYY-MM-DD without changing metrics
+or report-date selection. Workers retain one fixed pipeline/ checkout; old
+source paths and frozen runs remain protected. See [release notes](docs/releases/v0.3.1.md).
+
+## native-intake/v1.11.2
+
+Shared optional HLA parsing preserves three-digit protein fields and resolves
+compact native names against case LILAC calls. The pinned predictor image
+records per-allele/model support. Optional basic BAM recovery has configurable
+input-sized CPU/RAM/time instead of fixed process directives. Native science,
+references, current runs and source-retention holds are unchanged. See
+[release note](docs/releases/native-intake-v1.11.2.md).
+
+Repository version: **v0.3.1** (`VERSION`), retaining the tested independently
 optional blood CH and RNA-informed neoantigen branches to v0.2.0. Native
 Oncoanalyser/source/reference bindings remain unchanged. See
 [release notes](docs/releases/v0.3.0.md) and [Fir execution](docs/FIR_EXECUTION.md).
 
 | Component | Bound version / identity |
 |---|---|
+| Maintained native intake and optional recovery | **native-intake/v1.3.0**; existing launcher selects native, neo-prepare, neo-predict or neo-review; adds supported tumour SAGE phase context and retains sorting/container isolation |
 | Upstream workflow | nf-core/oncoanalyser **3.0.0**, commit `7c74c87a43749952b38c9a18915947570f0595a0` |
 | Default installed source | **3.0.0-qlmp.2.2**, commit `05b8ec3ac953248d1f025528f03fe647c6f8ce30`; native analysis/eligibility plus [ORANGE source-value mapping](docs/ORANGE_SOURCE_VALUES.md) |
 | HMF reference bundle | **GRCh38, 3.0.0--8**, with the release's GRCh38_hmf genome/index configuration |
@@ -127,3 +145,132 @@ Frontenac (CAC, Queen's University): Slurm, accounts `def-hpcg6049_cpu` / `def-h
 have outbound internet; node-local scratch `$SLURM_TMPDIR` (462 GB) is used for `TMPDIR` and
 `APPTAINER_TMPDIR`. Containers are shared from
 `containers/NXF_SINGULARITY_CACHEDIR/`.
+
+Fir storage management component: native-intake/v1.4.0 candidate. Native tools and scientific resources remain pinned as v1.3.0; see docs/FIR_DATA_MANAGEMENT.md.
+
+## Minimum RNA laboratory QC component
+
+`native-intake/v1.5.0` on `codex/rna-laboratory-qc` adds the standards-minimum
+RNA QC stage and retained-metric run aggregation to the explicit managed route.
+No full Phase1 software-suite recreation or main/default scientific-route
+change. See [component release](docs/releases/native-intake-v1.5.0.md).
+
+## Additional RSeQC RNA QC component
+
+Owner direction adds the seven documented nf-core/rnaseq RSeQC modules through
+`native-intake/v1.6.0` / `codex/rseqc-rna-qc`, on the v1.5.0 minimum-QC base.
+No native caller/reference/selection or MOHCCN threshold change. See
+[component release](docs/releases/native-intake-v1.6.0.md).
+
+`native-intake/v1.6.1` corrects project group/setgid retention and retries RNA
+report delivery from current retained metrics; scientific resources are unchanged.
+See [release notes](docs/releases/native-intake-v1.6.1.md).
+
+`native-intake/v1.6.2` reuses unchanged compact deliverables and atomically
+replaces changed files/project JSON receipts; exact copy paths are reported on
+error. No scientific/QC/resource policy changes. See [release notes](docs/releases/native-intake-v1.6.2.md).
+
+## Explicit native runtime recovery
+
+`runtime-recovery/v0.5.0` on `codex/esvee-depth-recovery` adds an opt-in
+JDK17 binding for ESVEE2.0.1 and input-sized RNA-sort time through the existing
+monitoring launcher. It preserves the frozen native package and is independent
+of the v1.6.0 RNA/data-management component. See docs/ESVEE_RUNTIME_RECOVERY.md.
+
+Runtime recovery patch `runtime-recovery/v0.5.1` restores the Java shim execute
+permission after actual worker transfer; v0.5.0 runtime/resource behavior remains.
+
+## Scratch runtime output and local RNA sort
+
+`native-intake/v1.7.0` integrates the tested v1.6.2 retention base and
+runtime-recovery/v0.5.1. Fir's explicit `output_root` redirects compact
+deliverables and DNA/RNA QC writes to scratch while retaining legacy project QC
+as read-only input. RNA input-v6 keeps64 sort CPUs, sizes RAM/time/buffers from
+the actual unsorted BAM and executes the native sort on Slurm node-local disk.
+The Java17 ESVEE recovery and original native scientific inputs remain pinned.
+See docs/releases/native-intake-v1.7.0.md.
+
+`native-intake/v1.7.1` changes only managed Globus CLI deadlines: one shared
+`globus_timeout_seconds` policy field defaults to300seconds for identity, root
+and transfer/status calls. Valid slow startup no longer hits a60-second limit;
+authentication/transfer errors and custody gates remain. See
+docs/releases/native-intake-v1.7.1.md. Existing v1.7.0 native jobs keep their
+identical RNA sort/runtime behavior and are not interrupted.
+
+`native-intake/v1.7.2` adds storage-only RC2 return recovery: permission-aware
+Globus polling/cancellation, explicit terminal-task retry with preserved attempts,
+23-hour transfer budget under the standard24-hour Slurm allocation and immediate
+progress logs. `--return-only ... --retry-failed` reuses successful nearline staging
+without native/QC reruns or scratch cleanup. Whole-task success remains required
+for nearline deletion. Scientific source and running/frozen packages are unchanged.
+See docs/releases/native-intake-v1.7.2.md.
+
+`native-intake/v1.8.0` moves Fir Globus coordination to one login-node nohup
+controller per run. New managed manifests select it explicitly; the native
+launcher starts the watcher after head submission. Compute writes readiness and
+waits only for scratch release, without Globus/network/storage Slurm jobs. Manual
+archive/return-only entries detach automatically with logs/locks/receipts.
+Historical QC stays Slurm; source/caller/resources/frozen packages remain.
+See docs/releases/native-intake-v1.8.0.md.
+
+`native-intake/v1.8.1` adds explicit cache-preserving legacy resume through the
+current native launcher: --resume --run-dir/--manifest, --workflow-dir and optional
+--storage-policy/--task-config. Original scientific package/resources/cache remain;
+current post-native storage runs only after all selected science succeeds. It
+retains prior head metadata, generates/reuses case QC and hands off to login/nohup.
+Future profile version labels match the selected runtime. See
+docs/releases/native-intake-v1.8.1.md.
+
+`native-intake/v1.8.2` completes legacy-resume storage: retained science skips
+scientific intake on later storage retries, and completed per-case QC precedes
+retirement of the exact consumed FASTQ replicas. Warm BAM/work cleanup still
+requires complete nearline success; nearline cleanup requires complete RC2
+success. No source package or completed analytical task is replaced.
+
+## native-intake/v1.9.0
+
+Optional eager JSON/deep branch copies; reusable both-branch optional-only recovery. Native scientific resources and in-flight packages unchanged. See docs/releases/native-intake-v1.9.0.md.
+
+Frontenac scheduling safeguard: **native-intake/v1.9.1**, based on v1.9.0, excludes frnt130 for new controller and analytical submissions. Other site profiles and frozen executions retain their bindings. See [release note](docs/releases/native-intake-v1.9.1.md).
+
+
+`native-intake/v1.9.4` repairs the Narval offline probe CVMFS loader binding only;
+see docs/releases/native-intake-v1.9.4.md. Production science is unchanged.
+
+
+`native-intake/v1.9.5` serializes LINX2.3.1 visualisation only, preventing
+configuration/image generation overlap; see docs/releases/native-intake-v1.9.5.md.
+
+
+`native-intake/v1.9.6` adds the explicit Narval shared-spill route for very
+large RNA BAMs while preserving all analytical settings; see docs/releases/native-intake-v1.9.6.md.
+
+## native-intake/v1.10.0
+
+Explicit Oncoanalyser3.0.1/ORANGE5.0.3 source overlay and package reference-version
+binding, preserving historical defaults. Validated new Frontenac intake only;
+existing jobs/workers remain pinned. See docs/releases/native-intake-v1.10.0.md.
+
+## native-intake/v1.10.1
+
+Stable high-depth binomial tail and an explicit CH review-only recovery through
+the existing Nextflow launcher, preserving completed native/CH-calling/RNA work.
+Historical bindings and unrelated entry/cache behavior remain unchanged. See
+[release note](docs/releases/native-intake-v1.10.1.md).
+
+## native-intake/v1.10.2
+
+Narval-only local RNA-sort spill with explicit Slurm temporary-disk admission,
+shared final output, no Lustre spill fallback, and late-bound runtime recovery.
+See [release note](docs/releases/native-intake-v1.10.2.md).
+
+Narval operational component: `native-intake/v1.10.4` restores fully local RNA
+sort output and adds checkpointed intermediate-only cleanup. Existing native
+source/reference bindings stay pinned. See docs/releases/native-intake-v1.10.4.md.
+
+## Prospective Fir walltimes — December14,2026
+
+`native-intake/v1.11.1` adds Fir-only `fir-measured-v1` sample/caller time sizing;
+CPU/RAM and QC256/512GiB policy unchanged. Includes published v1.10.4 Narval
+local-sort/cleanup and v1.11.0 basic read recovery. Existing frozen executions
+keep their bindings. See [policy](docs/FIR_WALLTIME_SIZING.md).

@@ -45,6 +45,12 @@ class LaboratoryQcTests(unittest.TestCase):
         self.assertEqual([s['sample_id'] for s in lab.load_samples(dict(samples=samples),'T_RUN')],['TEST-DNA'])
         with self.assertRaises(ValueError):lab.load_samples(dict(samples=samples+samples),'T_RUN')
 
+    def test_raw_qc_can_be_unavailable_only_when_explicitly_declared(self):
+        sample=dict(run_id='R',sample_id='S',fastqs=[])
+        with self.assertRaisesRegex(ValueError,'Missing'):lab.load_samples(dict(samples=[sample]),'R')
+        sample['raw_qc_unavailable']='Historical raw QC not retained'
+        self.assertEqual(lab.load_samples(dict(samples=[sample]),'R'),[sample])
+
     def test_native_bam_suffix_is_normalized_only_for_its_bound_library(self):
         import re
         rules=lab.sample_aliases([dict(sample_id='LIB-A')])

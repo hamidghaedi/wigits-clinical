@@ -1,0 +1,34 @@
+{
+  "source_commit": "4382b4f",
+  "unittest": {
+    "tests": 423,
+    "skipped": 3,
+    "status": "PASS"
+  },
+  "focused_pytest": {
+    "tests": 69,
+    "status": "PASS"
+  },
+  "shell_syntax": "PASS",
+  "slurm_canary": {
+    "job_id": "12571652",
+    "state": "COMPLETED",
+    "exit_code": "0:0",
+    "elapsed_seconds": 69,
+    "child_job_id": "12571656",
+    "child_cpus": 4,
+    "child_memory": "2G"
+  },
+  "deployed_predictor_inspection": {
+    "job_id": "12571646",
+    "state": "COMPLETED",
+    "exit_code": "0:0"
+  },
+  "earlier_canary": {
+    "job_id": "12571650",
+    "state": "FAILED",
+    "scope": "Test-harness parser mismatch, before conversion; corrected by selecting maintained NXF_SYNTAX_PARSER=v1"
+  },
+  "pr_creation": "GitHub integration refused PR creation (HTTP403); no main merge performed",
+  "patient_jobs_affected": false
+}

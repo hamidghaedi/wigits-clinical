@@ -1,0 +1,18 @@
+{
+  "status": "PASS",
+  "source_commit": "a556578e511b291a4bfc4169eca5a0f84f94dd3a",
+  "executor": "local",
+  "workdir": "/global/scratch/hpc6049/wigits_runs/validation/narval-fully-local-20261213/source-a556578/work/5b/93dac4420af066b1372370c233c12f",
+  "unrelated_dna_cached": true,
+  "input_cached": true,
+  "local_spill": true,
+  "local_final": true,
+  "rsync_stage_out": true,
+  "slurm_disk_submission_tested": false,
+  "slurm_tmp_requested_mib": 33792,
+  "all_100000_records_preserved": true,
+  "coordinate_sorted": true,
+  "representative_full_size_benchmark": false,
+  "real_bam_checkpoint_cleanup_passed": true,
+  "completed_sort_cached_on_resume": true
+}

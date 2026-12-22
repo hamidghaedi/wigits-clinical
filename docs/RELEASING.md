@@ -6,6 +6,28 @@ numbered releases, and use short-lived branches for changes. The original
 part of the first consolidated release. `main` is not a deployment instruction
 for existing runs.
 
+## Worker installation contract — owner direction December17
+
+Fir and Narval use one current WiGiTS checkout at `<project_root>/pipeline/`.
+Do not create a worker source directory per release. Deploy the same released
+source to this fixed path; worker differences belong in site configuration.
+SomaReport is the separate current `<project_root>/reporting/` component and
+shared archival tooling lives at `<project_root>/data_management/`.
+
+Released tags remain immutable. Exact tags/SHAs belong in configuration, frozen
+run packages and provenance even though the installed directory has no version
+suffix. A source update must wait until active, queued and resumable consumers
+of its previous contents are clear. Existing runs keep their recorded source,
+cache, alignments and resources. Do not overwrite a source path they still use.
+Protect existing versioned directories until a separate reviewed retirement;
+this contract does not move, delete or repoint them. It also does not change the
+versioned reference/container layout or unique analysis/output directories.
+
+This supersedes older worker source-directory examples below. Coordinator
+validation evidence can remain versioned. Source publication and fixed-path
+worker installation/activation are separate facts; neither a Git push nor a
+Globus delivery proves that a worker has been upgraded.
+
 ## One maintained source, frozen executions
 
 1. Branch from current `main` for the change. Keep experimental routes explicitly
@@ -31,7 +53,15 @@ merging this source does not replace its deployed runtime. Keep all known
 lanes/mates and existing tumour/normal bindings. No new bulk counting or
 hashing gates are introduced.
 
-## Current release
+## Current releases
+
+The latest published native-intake component is
+[native-intake/v1.11.2](releases/native-intake-v1.11.2.md), exact source
+`54fd0bdbe0de4efd218583a469ed3bea5dbae8fc`. It includes the shared HLA-name
+handling and input-sized BAM recovery, with its recorded validation.
+`VERSION` remains the repository-wide v0.3.0 baseline; component versions have
+advanced independently. This does not claim that `main` or every worker is
+already at that component tag.
 
 [v0.3.0](releases/v0.3.0.md) adds independently optional blood CH and
 RNA-informed neoantigen execution, plus explicit Fir site selection and an
@@ -57,10 +87,11 @@ do not merge the upstream repository's entire history into this repository.
    `docs/HARTWIG_RELEASE_POLICY.md` and maintained release checker for the new
    package. Record URLs/date and exact versions; never silently choose a moving
    upstream development branch.
-2. Stage the new source/resources under new versioned directories, reusing
-   compatible existing assets where documented. Keep earlier versions needed
-   by running or reproducible historical attempts. Site paths remain in the
-   existing site configuration/directory contract.
+2. Validate the new source before upgrading the single fixed worker checkout
+   at a safe consumer boundary. References/containers keep compatible explicit
+   version bindings; reuse existing assets where documented. Keep earlier source
+   paths still needed by running or reproducible historical attempts. Site paths
+   remain in the coordinator directory contract.
 3. Review every local overlay/config against the new upstream source. Remove
    a local fix when upstream provides it. Reapply only changes still needed,
    as an explicit versioned patch/overlay. The current inventory is below.
@@ -102,4 +133,18 @@ are available; do not weaken them to manufacture a green result.
 
 The [Nextflow revision documentation](https://docs.seqera.io/nextflow/cli)
 describes `-r` for remote pipeline releases/commits. Our installed-source launch
-uses the exact versioned local checkout instead; record its SHA explicitly.
+uses the fixed local checkout at an exact released tag/commit; record its SHA
+explicitly and do not update it while a run still depends on that checkout.
+
+## Reusable native-intake component
+
+`native-intake/v1.3.0` supplies the sample-independent laboratory manifest
+preparer, operator guide and owner-run QC enrollment on the v0.3.0 native base.
+The maintained source is `codex/reusable-native-intake`; main promotion still
+follows the normal PR policy. Issued tool packages pin this component tag and
+its exact commit, not a moving branch. No new scientific workflow or per-case
+implementation is introduced. The wrapper's native tool/reference/resource
+bindings remain those in v0.3.0. See [manifest preparation](NATIVE_MANIFEST_PREPARATION.md).
+The [v1.3.0 launcher](releases/native-intake-v1.3.0.md) selects native, export, prediction
+or review entry points, retaining the [v1.1.5 fixes](releases/native-intake-v1.1.5.md).
+Previous executions remain pinned.

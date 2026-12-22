@@ -1,0 +1,54 @@
+{
+  "scope": "prospective policy evaluated on retained six-case input metadata; not a rerun or performance benchmark",
+  "cases": 6,
+  "stages": [
+    {
+      "stage": "REDUX",
+      "tasks": 12,
+      "old_hours": [
+        16,
+        36
+      ],
+      "new_hours": [
+        4,
+        5
+      ]
+    },
+    {
+      "stage": "SAGE_SOMATIC",
+      "tasks": 6,
+      "old_hours": [
+        44,
+        52
+      ],
+      "new_hours": [
+        5,
+        6
+      ]
+    },
+    {
+      "stage": "ESVEE",
+      "tasks": 6,
+      "old_hours": [
+        56,
+        68
+      ],
+      "new_hours": [
+        6,
+        7
+      ]
+    },
+    {
+      "stage": "VIRUSBREAKEND",
+      "tasks": 6,
+      "old_hours": [
+        32,
+        44
+      ],
+      "new_hours": [
+        16,
+        16
+      ]
+    }
+  ]
+}

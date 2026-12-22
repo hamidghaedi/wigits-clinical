@@ -7,7 +7,7 @@ params.parabricks_image = null
 params.slurm_account = null
 params.fastp_image = null
 params.multiqc_image = null
-params.release_tag = 'lab-qc/v0.4.1'
+params.release_tag = 'lab-qc/v0.4.2'
 params.release_commit = null
 
 process LAB_FASTQ_QC {
@@ -124,6 +124,7 @@ process LAB_RUN_REPORT {
     path css
     path helper
     path style
+    path date_helper
     output:
     path '*.multiqc_report.html'
     path '*_data.zip'
@@ -196,7 +197,7 @@ workflow LAB_RUN_QC {
     ch_metrics = LAB_FASTQ_QC.out.files.mix(LAB_WGS_METRICS.out.files).mix(LAB_INSERT_METRICS.out.files)
         .mix(LAB_REUSE_QC.out.files).mix(LAB_REUSE_QC_AFTER_JOB.out.files)
         .map { entry -> tuple(groupKey(entry[0],sizes[entry[0]]), entry[1..-1]) }.groupTuple()
-        .map { key, groups -> tuple(key.groupTarget, groups.flatten()) }
-    LAB_RUN_REPORT(ch_metrics, file(params.manifest), file(manifest.logo), file(manifest.css), file("${projectDir}/lab_qc_report.py"), file("${projectDir}/assets/lab_multiqc_style.json"))
+        .map { key, groups -> tuple(key.groupTarget, groups.flatten() + (manifest.additional_qc ?: []).collect { file(it, checkIfExists:true) }) }
+    LAB_RUN_REPORT(ch_metrics, file(params.manifest), file(manifest.logo), file(manifest.css), file("${projectDir}/lab_qc_report.py"), file("${projectDir}/assets/lab_multiqc_style.json"), file("${projectDir}/report_dates.py"))
     LAB_RUN_REPORT.out.success.subscribe { success -> LabQcDelivery.reportReady(success,log) }
 }
