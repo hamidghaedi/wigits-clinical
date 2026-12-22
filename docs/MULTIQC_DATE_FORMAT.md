@@ -21,3 +21,10 @@ comparison is in the coordinator's
 
 Release selection and any refresh of an existing accepted report remain
 explicit operations; preserve its original report and evidence when refreshing.
+
+For existing reports, `report_dates.py --manifest MANIFEST --metrics DIRECTORY
+--output NEW_MANIFEST` prepares explicit fastp/insert/coverage reuse bindings for
+the same released LAB_RUN_QC entry. It retains original dates in
+`source_run_metadata`, refuses missing metrics and never reads BAMs or FASTQs.
+This supports a header-only refresh with the original renderer/template while
+newer source renderers use the shared formatter directly.

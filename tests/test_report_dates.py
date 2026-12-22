@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import tempfile
 
 SPEC = importlib.util.spec_from_file_location('report_dates', Path(__file__).parents[1] / 'workflow/report_dates.py')
 dates = importlib.util.module_from_spec(SPEC)
@@ -28,6 +29,25 @@ class ReportDatesTests(unittest.TestCase):
 
     def test_repeated_source_date_formats_collapse_without_losing_other_dates(self):
         self.assertEqual(dates.report_date('12/14/2026; 2026-12-14; 12/15/2026'), '2026-12-14; 2026-12-15')
+
+    def test_report_only_manifest_binds_all_retained_metrics_and_preserves_original_dates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = ['LIB_S1_L001.fastp' + suffix for suffix in ('.json', '.html', '.version.txt')]
+            names += ['LIB' + suffix for suffix in ('.insert_size_metrics.txt', '.insert_size_histogram.pdf',
+                      '.picard.version.txt', '.wgs_metrics.txt', '.bammetrics.version.txt', '.coverage.bed')]
+            for name in names:
+                (root / name).write_text('retained metric')
+            manifest = dict(samples=[dict(sample_id='LIB', fastqs=[dict(label='S1_L001')])],
+                            run_metadata={'RUN': dict(run_date='12/14/2026', report_date='2026-12-19')})
+            result = dates.refresh_manifest(manifest, root)
+            self.assertEqual(result['source_run_metadata'], manifest['run_metadata'])
+            self.assertEqual(result['run_metadata']['RUN']['run_date'], '2026-12-14')
+            self.assertEqual(set(result['samples'][0]['reuse']), {'fastp', 'insert', 'coverage'})
+            self.assertNotIn('reuse', manifest['samples'][0])
+            (root / names[0]).unlink()
+            with self.assertRaisesRegex(ValueError, 'retained QC metric'):
+                dates.refresh_manifest(manifest, root)
 
 
 if __name__ == '__main__':
