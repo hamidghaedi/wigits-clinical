@@ -15,7 +15,7 @@ Validation on December22 used the retained metrics for
 `20261214_LH00868_0036_A23TW53LT3`. Against the unchanged native-intake/v1.11.2
 renderer, the only changed configuration field was `report_header_info`:
 Run Date changed from `12/14/2026` to `2026-12-14`; Report Date remained
-`2026-12-19`. All QC data were identical.52focused tests passed. The private
+`2026-12-19`. All QC data were identical.53 focused tests passed. The private
 comparison is in the coordinator's
 `data/storage_records/multiqc_date_format_20261222/REVIEW.json`.
 
