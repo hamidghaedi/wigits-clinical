@@ -238,7 +238,8 @@ def prepare(args):
         ('raw_q30_pct','Raw Q30',dict(suffix='%',max=100)),('star_input_pairs','STAR input pairs',{}),
         ('star_unique_pct','STAR uniquely mapped',dict(suffix='%',max=100)),('star_multimapped_pct','STAR multimapped',dict(suffix='%',max=100)),
         ('native_fragment_median','Native fragment median',dict(suffix=' bp')),('rrna_fraction_pct','rRNA fraction',dict(suffix='%')),('coding_fraction_pct','Coding fraction',dict(suffix='%'))]}
-    info=m.get('run_metadata',{}).get(args.run,{})
+    from report_dates import report_metadata
+    info=report_metadata(m.get('run_metadata',{}).get(args.run,{}))
     header=[{'Project':info.get('project_id','')},{'Pipeline Version':'native-intake/v1.6.0'},
         {('Case ID' if m['scope']=='case' else 'Run ID'):args.run}]
     header += [{label:info.get(key,'')} for key,label in [('batch_id','Batch ID'),('tissue_type','Tissue Type'),

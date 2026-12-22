@@ -56,6 +56,7 @@ process RNA_REPORT {
     path logo
     path css
     path helper
+    path date_helper
     output:
     path '*.multiqc_report.html'
     path '*_data.zip'
@@ -99,5 +100,5 @@ workflow LAB_RNA_QC {
     all = RNA_FASTP.out.files.mix(RNA_SAVED.out.files).mix(rseqc_files)
         .map { row -> tuple(groupKey(row[0],sizes[row[0]]),row[1..-1]) }.groupTuple()
         .map { key, groups -> tuple(key.groupTarget,groups.flatten()) }
-    RNA_REPORT(all,file(params.manifest),file(m.logo),file(m.css),file("${projectDir}/rna_laboratory_qc.py"))
+    RNA_REPORT(all,file(params.manifest),file(m.logo),file(m.css),file("${projectDir}/rna_laboratory_qc.py"),file("${projectDir}/report_dates.py"))
 }

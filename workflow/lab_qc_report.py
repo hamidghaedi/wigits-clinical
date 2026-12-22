@@ -141,7 +141,8 @@ def prepare(args):
         'bam_duplicate_pct': dict(title='BAM duplicates', description='BAMTOOLS: 100 * primary duplicate reads / primary reads; PCR and optical combined', suffix='%', max=100, format='{:,.2f}'),
         'mean_insert_size': dict(title='Mean insert', description='Picard CollectInsertSizeMetrics FR mean; bp', suffix=' bp', format='{:,.2f}')}
     style=json.loads((Path(__file__).resolve().parent/'assets/lab_multiqc_style.json').read_text())
-    metadata=manifest.get('run_metadata',{}).get(args.run,{})
+    from report_dates import report_metadata
+    metadata=report_metadata(manifest.get('run_metadata',{}).get(args.run,{}))
     header=[{'Project':metadata.get('project_id','')},{'Pipeline Version':args.release_tag},
             {'Batch ID':metadata.get('batch_id','')},{('Case ID' if manifest.get('scope')=='case' else 'Run ID'):args.run},
             {'Tissue Type':metadata.get('tissue_type','')},{'Flowcell ID':metadata.get('flowcell_id','')},
