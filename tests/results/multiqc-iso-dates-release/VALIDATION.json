@@ -1,0 +1,19 @@
+{
+  "base_native_release": "native-intake/v1.11.2",
+  "core_release": "v0.3.1",
+  "native_release": "native-intake/v1.11.3",
+  "lab_release": "lab-qc/v0.4.2",
+  "offline_tests": 428,
+  "skips": 3,
+  "focused_date_and_qc_tests": 53,
+  "retained_metric_refresh_jobs": [
+    "12588740",
+    "12588749"
+  ],
+  "retained_metric_refresh_exit": "0:0",
+  "libraries": 8,
+  "metric_table_byte_identical": true,
+  "old_report_date_preserved": true,
+  "source_native_bindings_changed": false,
+  "worker_activation": "separate authenticated quiescent-source check"
+}

@@ -1,3 +1,6 @@
+> Current release: **v0.3.1**, native-intake/v1.11.3, lab-qc/v0.4.2.
+> [Release notes](docs/releases/v0.3.1.md). Existing frozen runs retain their source.
+
 # wigits-clinical
 
 An open implementation of a clinical reporting layer on top of the Hartwig WiGiTS pipeline. The aim is to take the research-grade output that `nf-core/oncoanalyser` already produces and add back the pieces that turn it into a signed clinical report, which Hartwig keeps in a private repository.

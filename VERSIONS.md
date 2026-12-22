@@ -1,5 +1,13 @@
 # Release bindings
 
+## v0.3.1 / native-intake/v1.11.3 / lab-qc/v0.4.2
+
+Merge the previously published native-intake/v1.11.2 operational history into
+main, preserving its HLA, resource, recovery and worker behavior. The new change
+normalizes DNA/RNA MultiQC header dates to YYYY-MM-DD without changing metrics
+or report-date selection. Workers retain one fixed pipeline/ checkout; old
+source paths and frozen runs remain protected. See [release notes](docs/releases/v0.3.1.md).
+
 ## native-intake/v1.11.2
 
 Shared optional HLA parsing preserves three-digit protein fields and resolves
@@ -9,7 +17,7 @@ input-sized CPU/RAM/time instead of fixed process directives. Native science,
 references, current runs and source-retention holds are unchanged. See
 [release note](docs/releases/native-intake-v1.11.2.md).
 
-Repository version: **v0.3.0** (`VERSION`), adding the tested independently
+Repository version: **v0.3.1** (`VERSION`), retaining the tested independently
 optional blood CH and RNA-informed neoantigen branches to v0.2.0. Native
 Oncoanalyser/source/reference bindings remain unchanged. See
 [release notes](docs/releases/v0.3.0.md) and [Fir execution](docs/FIR_EXECUTION.md).
